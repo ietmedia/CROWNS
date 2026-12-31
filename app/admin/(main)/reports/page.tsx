@@ -12,12 +12,27 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
-async function getReportData(range: "7d" | "30d" | "90d") {
+const RANGES = [
+  { value: "7d", label: "7 Days", days: 7 },
+  { value: "30d", label: "30 Days", days: 30 },
+  { value: "90d", label: "90 Days", days: 90 },
+  { value: "1y", label: "1 Year", days: 365 },
+  { value: "all", label: "All Time", days: null },
+] as const;
+type Range = (typeof RANGES)[number]["value"];
+
+// The oldest visit on record (history starts here).
+const FIRST_DAY = new Date("2024-07-01T00:00:00Z");
+
+async function getReportData(range: Range) {
   const supabase = supabaseAdmin();
-  const days = range === "7d" ? 7 : range === "30d" ? 30 : 90;
   const end = new Date();
+  const days =
+    RANGES.find((r) => r.value === range)?.days ??
+    Math.ceil((end.getTime() - FIRST_DAY.getTime()) / 86_400_000);
   const start = new Date();
   start.setDate(start.getDate() - days);
+  const byMonth = days > 90;
 
   const [apptResult, staffResult] = await Promise.all([
     supabase
@@ -48,8 +63,10 @@ async function getReportData(range: "7d" | "30d" | "90d") {
   const appointments = (apptResult.data ?? []) as unknown as ApptRow[];
   const staffList = (staffResult.data ?? []) as { id: string; name: string }[];
 
-  const completed = appointments.filter((a) => a.status === "completed");
-  const confirmed = appointments.filter((a) => a.status === "confirmed");
+  // A visit earned money once it is finished or paid in full.
+  const isEarned = (a: ApptRow) => a.status === "completed" || a.payment_status === "fully_paid";
+  const completed = appointments.filter(isEarned);
+  const confirmed = appointments.filter((a) => a.status === "confirmed" && !isEarned(a));
 
   // Total revenue from completed (fully paid) + confirmed (deposit paid)
   let totalRevenueCents = 0;
@@ -91,12 +108,12 @@ async function getReportData(range: "7d" | "30d" | "90d") {
   // Daily revenue for sparkline
   const dailyMap: Record<string, number> = {};
   for (const a of appointments) {
-    if (!["completed", "confirmed"].includes(a.status)) continue;
-    const day = a.start_time.slice(0, 10);
+    const day = a.start_time.slice(0, byMonth ? 7 : 10);
     const earned =
-      a.status === "completed"
+      isEarned(a)
         ? appointmentPrice(a)
         : a.payment_status === "deposit_paid"
+          && a.status === "confirmed"
           ? (a.services?.deposit_cents ?? 0)
           : 0;
     dailyMap[day] = (dailyMap[day] ?? 0) + earned;
@@ -104,11 +121,19 @@ async function getReportData(range: "7d" | "30d" | "90d") {
 
   // Fill all days
   const daily: { date: string; revenue: number }[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    daily.push({ date: key, revenue: dailyMap[key] ?? 0 });
+  if (byMonth) {
+    const m = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+    for (; m <= end; m.setUTCMonth(m.getUTCMonth() + 1)) {
+      const key = m.toISOString().slice(0, 7);
+      daily.push({ date: `${key}-01`, revenue: dailyMap[key] ?? 0 });
+    }
+  } else {
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      daily.push({ date: key, revenue: dailyMap[key] ?? 0 });
+    }
   }
 
   const noShows = appointments.filter((a) => a.status === "no_show").length;
@@ -119,28 +144,33 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     completedRevenue,
     depositRevenue,
     totalAppointments: appointments.length,
-    completedCount: completed.length,
+    completedCount: appointments.filter((a) => a.status === "completed").length,
     confirmedCount: confirmed.length,
     noShows,
     byService: Object.values(byService).sort((a, b) => b.revenue - a.revenue),
     byStaff: Object.values(byStaff).sort((a, b) => b.revenue - a.revenue),
     daily,
+    byMonth,
     staffList,
   };
 }
 
 // ─── Mini bar chart component ─────────────────────────────────────────────────
 
-function MiniBarChart({ daily }: { daily: { date: string; revenue: number }[] }) {
+function dayLabel(date: string, byMonth: boolean) {
+  return new Date(date + "T12:00:00").toLocaleDateString(
+    "en-US",
+    byMonth ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" }
+  );
+}
+
+function MiniBarChart({ daily, byMonth }: { daily: { date: string; revenue: number }[]; byMonth: boolean }) {
   const max = Math.max(...daily.map((d) => d.revenue), 1);
   return (
     <div className="flex items-end gap-0.5 h-16">
       {daily.map((d) => {
         const pct = (d.revenue / max) * 100;
-        const dateLabel = new Date(d.date + "T12:00:00").toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        });
+        const dateLabel = dayLabel(d.date, byMonth);
         return (
           <div
             key={d.date}
@@ -162,18 +192,9 @@ export default async function ReportsPage({
   searchParams: Promise<{ range?: string }>;
 }) {
   const params = await searchParams;
-  const range = (["7d", "30d", "90d"].includes(params.range ?? "") ? params.range : "30d") as
-    | "7d"
-    | "30d"
-    | "90d";
+  const range: Range = RANGES.find((r) => r.value === params.range)?.value ?? "30d";
 
   const data = await getReportData(range);
-
-  const RANGES = [
-    { value: "7d", label: "7 Days" },
-    { value: "30d", label: "30 Days" },
-    { value: "90d", label: "90 Days" },
-  ];
 
   return (
     <div className="max-w-5xl">
@@ -242,15 +263,12 @@ export default async function ReportsPage({
       {/* Daily chart */}
       <div className="glass rounded-xl p-6 mb-6">
         <p className="text-text-muted text-xs uppercase tracking-widest mb-4">
-          Daily Revenue — {range}
+          {data.byMonth ? "Monthly" : "Daily"} Revenue
         </p>
-        <MiniBarChart daily={data.daily} />
+        <MiniBarChart daily={data.daily} byMonth={data.byMonth} />
         <div className="flex justify-between mt-1">
           <span className="text-text-muted text-xs">
-            {new Date(data.daily[0]?.date + "T12:00:00").toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            })}
+            {data.daily[0] && dayLabel(data.daily[0].date, data.byMonth)}
           </span>
           <span className="text-text-muted text-xs">Today</span>
         </div>
