@@ -112,28 +112,19 @@ function ServiceCard({
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: index * 0.05 }}
+      transition={{ duration: 0.4, delay: Math.min(index, 8) * 0.05 }}
       className="glass rounded-2xl overflow-hidden group flex flex-col"
     >
-      {/* Image */}
-      <div className="relative h-40 bg-surface-elevated overflow-hidden">
-        {heroImage ? (
+      {/* Image: only when there is one, so a long menu stays easy to scan */}
+      {heroImage && (
+        <div className="relative h-40 bg-surface-elevated overflow-hidden">
           <img
             src={heroImage}
             alt={service.name}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <CrownIcon />
-          </div>
-        )}
-        {service.deposit_cents > 0 && (
-          <span className="absolute top-3 right-3 bg-gold/20 text-gold border border-gold/30 text-xs font-medium px-2.5 py-1 rounded-full">
-            Deposit req.
-          </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Content */}
       <div className="p-5 flex flex-col flex-1">
@@ -149,11 +140,16 @@ function ServiceCard({
         <div className="flex items-center justify-between mt-auto pt-3 border-t border-border-light">
           <div>
             <span className="text-gold font-medium text-sm">
-              {formatCents(service.price_cents)}
+              {service.price_cents > 0 ? formatCents(service.price_cents) : "Price varies"}
             </span>
             <span className="text-text-muted text-xs ml-2">
               · {service.duration_minutes} min
             </span>
+            {service.deposit_cents > 0 && (
+              <span className="block text-text-muted text-xs mt-0.5">
+                {formatCents(service.deposit_cents)} deposit
+              </span>
+            )}
           </div>
           <motion.button
             whileHover={{ scale: 1.04 }}
@@ -166,17 +162,5 @@ function ServiceCard({
         </div>
       </div>
     </motion.div>
-  );
-}
-
-function CrownIcon() {
-  return (
-    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" opacity={0.3}>
-      <path
-        d="M3 18L5 8L9 13L12 6L15 13L19 8L21 18H3Z"
-        fill="currentColor"
-        className="text-gold"
-      />
-    </svg>
   );
 }

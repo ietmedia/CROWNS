@@ -45,6 +45,7 @@ export default function Step4Confirm({
 
   // Approval-required services can't take money up front — Ashley confirms first.
   const requiresDeposit = service.deposit_cents > 0 && !service.requires_approval;
+  const priceText = service.price_cents > 0 ? formatCents(service.price_cents) : "Price varies";
   const staffDisplay = staff ? staff.name : "Any available stylist";
 
   function toggleAddon(id: string) {
@@ -133,7 +134,7 @@ export default function Step4Confirm({
           )}
 
           <div className="border-t border-border-light pt-4 space-y-2">
-            <Row label="Service Price" value={formatCents(service.price_cents)} />
+            <Row label="Service Price" value={priceText} />
             {addonTotalCents > 0 && (
               <Row label="Add-ons" value={`+${formatCents(addonTotalCents)}`} />
             )}
@@ -146,7 +147,11 @@ export default function Step4Confirm({
             ) : (
               <Row
                 label="Due at Appointment"
-                value={formatCents(service.price_cents + addonTotalCents)}
+                value={
+                  service.price_cents > 0
+                    ? formatCents(service.price_cents + addonTotalCents)
+                    : priceText
+                }
                 highlight
               />
             )}
@@ -206,7 +211,8 @@ export default function Step4Confirm({
       </motion.button>
 
       <p className="text-text-muted text-xs text-center mt-4">
-        By booking you agree to our cancellation policy. Cancellations within 24 hours may forfeit your deposit.
+        By booking you agree to our cancellation policy.
+        {requiresDeposit && " Cancellations within 24 hours may forfeit your deposit."}
       </p>
     </div>
   );
