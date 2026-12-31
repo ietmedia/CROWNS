@@ -3,6 +3,7 @@ import Footer from "@/components/layout/Footer";
 import Hero from "@/components/homepage/Hero";
 import ServicesPreview from "@/components/homepage/ServicesPreview";
 import HowItWorks from "@/components/homepage/HowItWorks";
+import Portfolio from "@/components/homepage/Portfolio";
 import Reviews from "@/components/homepage/Reviews";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -26,6 +27,7 @@ export default async function HomePage({
       <Hero />
       <ServicesPreview />
       <HowItWorks />
+      <Portfolio />
       <Reviews {...reviews} />
       <Footer />
       {isAdmin && (
