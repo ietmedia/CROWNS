@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, getIsAdmin } from "@/lib/current-user";
 
@@ -68,7 +68,7 @@ export async function setReviewVisibility(
     .update({ is_public: isPublic })
     .eq("id", id);
   if (error) return { error: "Couldn't update this review. Please try again." };
-  revalidatePath("/");
+  updateTag("reviews");
   revalidatePath("/admin/reviews");
   return { success: true };
 }

@@ -1,4 +1,5 @@
 import { getAdminStats } from "@/actions/admin";
+import { appointmentPrice } from "@/lib/appointments";
 import StatusUpdater from "@/components/admin/StatusUpdater";
 
 function fmt(cents: number) {
@@ -87,7 +88,7 @@ export default async function AdminDashboardPage() {
                 {/* Price */}
                 <div className="w-20 shrink-0 text-right hidden sm:block">
                   <span className="text-text-secondary text-sm">
-                    {appt.services ? fmt(appt.services.price_cents) : ""}
+                    {appt.services ? fmt(appointmentPrice(appt)) : ""}
                   </span>
                 </div>
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type ReviewRow = {
@@ -77,6 +78,12 @@ function publicName(full: string): string {
   return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.` : parts[0];
 }
 
+// Shared by every homepage visit; the admin show/hide button refreshes it.
+const cachedReviews = unstable_cache(getAllReviews, ["public-reviews"], {
+  revalidate: 300,
+  tags: ["reviews"],
+});
+
 /** Homepage data. Never throws: a database hiccup just hides the section. */
 export async function getPublicReviews(): Promise<{
   average: number;
@@ -84,7 +91,7 @@ export async function getPublicReviews(): Promise<{
   written: PublicReview[];
 }> {
   try {
-    const rows = (await getAllReviews()).filter((r) => r.isPublic);
+    const rows = (await cachedReviews()).filter((r) => r.isPublic);
     return {
       average: averageRating(rows),
       total: rows.length,

@@ -151,8 +151,8 @@ export default function AdminTopNav() {
       )}
 
       <div className="ml-auto flex items-center gap-1">
-        <Link href="/" className="hidden sm:block px-3 py-2 rounded-lg text-sm font-medium text-[#fff] hover:bg-[#ffffff26]">
-          Crowns Enchanted
+        <Link href="/?preview=1" className="px-3 py-2 rounded-lg text-sm font-medium text-[#fff] hover:bg-[#ffffff26]">
+          View website
         </Link>
         <SignOutButton redirectUrl="/">
           <button

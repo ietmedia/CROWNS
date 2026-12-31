@@ -82,7 +82,7 @@ export async function getStaffDetail(staffId: string) {
       .single(),
     supabase
       .from("appointments")
-      .select("id, status, start_time, services(id, name, price_cents)")
+      .select("id, status, start_time, price_cents, services(id, name, price_cents)")
       .eq("staff_id", staffId)
       .order("start_time", { ascending: false })
       .limit(20),
@@ -116,6 +116,7 @@ export async function getStaffDetail(staffId: string) {
       id: string;
       status: string;
       start_time: string;
+      price_cents: number | null;
       services: { id: string; name: string; price_cents: number } | null;
     }>,
     payroll: (payrollResult.data ?? []) as Array<{

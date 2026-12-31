@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { appointmentPrice } from "@/lib/appointments";
 import { notFound } from "next/navigation";
 import { getStaffDetail } from "@/actions/booth";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -41,7 +42,7 @@ export default async function StaffDetailPage({
   if (!staff) notFound();
 
   const completedAppts = appointments.filter((a) => a.status === "completed");
-  const totalRevenueCents = completedAppts.reduce((s, a) => s + (a.services?.price_cents ?? 0), 0);
+  const totalRevenueCents = completedAppts.reduce((s, a) => s + appointmentPrice(a), 0);
 
   return (
     <div className="max-w-4xl">
@@ -138,7 +139,7 @@ export default async function StaffDetailPage({
                   </td>
                   <td className="px-4 py-3 text-text-primary">{a.services?.name ?? "—"}</td>
                   <td className="px-4 py-3 text-text-secondary">
-                    {a.services ? fmt(a.services.price_cents) : "—"}
+                    {a.services ? fmt(appointmentPrice(a)) : "—"}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={a.status} />

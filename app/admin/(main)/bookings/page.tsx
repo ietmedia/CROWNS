@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getAdminAppointments, getActiveStaff } from "@/actions/admin";
 import StatusUpdater from "@/components/admin/StatusUpdater";
 import AdminNewBookingButton from "@/components/admin/AdminNewBookingButton";
-import { APPOINTMENT_STATUSES, STATUS_LABEL } from "@/lib/appointments";
+import { APPOINTMENT_STATUSES, STATUS_LABEL, appointmentPrice } from "@/lib/appointments";
 import { sourceIcon, sourceLabel } from "@/lib/booking-source";
 
 function fmt(cents: number) {
@@ -65,6 +65,7 @@ export default async function AdminBookingsPage({
     intake_notes: string | null;
     clients: { id: string; full_name: string; email: string; phone: string | null } | null;
     staff: { id: string; name: string } | null;
+    price_cents: number | null;
     services: { id: string; name: string; price_cents: number; deposit_cents: number } | null;
   };
 
@@ -217,7 +218,7 @@ export default async function AdminBookingsPage({
                           )}
                         </td>
                         <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
-                          {appt.services ? fmt(appt.services.price_cents) : "—"}
+                          {appt.services ? fmt(appointmentPrice(appt)) : "—"}
                         </td>
                         <td className="px-4 py-3">
                           <StatusUpdater

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { appointmentPrice } from "@/lib/appointments";
 import { notFound } from "next/navigation";
 import { getClientProfile } from "@/actions/admin";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -50,7 +51,7 @@ export default async function ClientProfilePage({
   const completedCount = appointments.filter((a) => a.status === "completed").length;
   const totalSpentCents = appointments
     .filter((a) => a.status === "completed")
-    .reduce((sum, a) => sum + (a.services?.price_cents ?? 0), 0);
+    .reduce((sum, a) => sum + appointmentPrice(a), 0);
   const avgRating =
     reviews.length > 0
       ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1)
@@ -241,7 +242,7 @@ export default async function ClientProfilePage({
                     {sourceIcon(appt.booking_source)} {sourceLabel(appt.booking_source)}
                   </td>
                   <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
-                    {appt.services ? fmt(appt.services.price_cents) : "—"}
+                    {appt.services ? fmt(appointmentPrice(appt)) : "—"}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={appt.status} />

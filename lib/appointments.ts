@@ -148,3 +148,11 @@ export function isUpcomingClientFacing(s: string): boolean {
 export const UPDATABLE_STATUSES: AppointmentStatus[] = APPOINTMENT_STATUSES.filter(
   (s) => s !== "no_show"
 );
+
+/** What this visit cost: the price saved on it, or today's price for the service. */
+export function appointmentPrice(a: {
+  price_cents?: number | null;
+  services?: { price_cents: number } | null;
+}): number {
+  return a.price_cents ?? a.services?.price_cents ?? 0;
+}

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { appointmentPrice } from "@/lib/appointments";
 import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -44,7 +45,7 @@ export async function calculatePayroll(
   const [apptResult, staffResult, boothResult] = await Promise.all([
     supabase
       .from("appointments")
-      .select("id, staff_id, services(price_cents)")
+      .select("id, staff_id, price_cents, services(price_cents)")
       .eq("status", "completed")
       .gte("start_time", new Date(period_start).toISOString())
       .lte("start_time", end.toISOString()),
@@ -62,6 +63,7 @@ export async function calculatePayroll(
   type ApptRow = {
     id: string;
     staff_id: string | null;
+    price_cents: number | null;
     services: { price_cents: number } | null;
   };
 
@@ -88,7 +90,7 @@ export async function calculatePayroll(
 
   const summaries: StaffPayrollSummary[] = staffList.map((s) => {
     const appts = byStaff.get(s.id) ?? [];
-    const gross = appts.reduce((sum, a) => sum + (a.services?.price_cents ?? 0), 0);
+    const gross = appts.reduce((sum, a) => sum + appointmentPrice(a), 0);
     const rate = Number(s.commission_rate);
     const commission = Math.round(gross * rate);
     const booth = boothMap.get(s.id) ?? 0;

@@ -6,7 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { averageRating, getAllReviews } from "@/lib/reviews";
 import { stripe } from "@/lib/stripe";
 import { computeOpenSlots, isRangeAvailable, type Slot } from "@/lib/availability";
-import { countsAsRevenue, UPDATABLE_STATUSES } from "@/lib/appointments";
+import { countsAsRevenue, UPDATABLE_STATUSES, appointmentPrice } from "@/lib/appointments";
 
 /**
  * Strips characters that are significant in PostgREST's `.or()` / filter grammar
@@ -131,7 +131,7 @@ export async function getAdminStats() {
         id, status, payment_status, start_time, end_time, guest_name, guest_phone,
         clients(id, full_name, phone),
         staff(id, name),
-        services(id, name, price_cents, deposit_cents, duration_minutes)
+        price_cents, services(id, name, price_cents, deposit_cents, duration_minutes)
       `)
       .gte("start_time", todayStart.toISOString())
       .lte("start_time", todayEnd.toISOString())
@@ -152,6 +152,7 @@ export async function getAdminStats() {
     guest_phone: string | null;
     clients: { id: string; full_name: string; phone: string | null } | null;
     staff: { id: string; name: string } | null;
+    price_cents: number | null;
     services: {
       id: string;
       name: string;
@@ -164,7 +165,7 @@ export async function getAdminStats() {
   const todayRevenueCents = todayAppointments
     .filter((a) => countsAsRevenue(a.status))
     .reduce((sum, a) => {
-      if (a.payment_status === "fully_paid") return sum + (a.services?.price_cents ?? 0);
+      if (a.payment_status === "fully_paid") return sum + appointmentPrice(a);
       if (a.payment_status === "deposit_paid") return sum + (a.services?.deposit_cents ?? 0);
       return sum;
     }, 0);
@@ -194,6 +195,7 @@ export type CalendarAppointment = {
   guest_email: string | null;
   clients: { id: string; full_name: string; phone: string | null } | null;
   staff: { id: string; name: string; avatar_url: string | null } | null;
+  price_cents: number | null;
   services: {
     id: string;
     name: string;
@@ -223,7 +225,7 @@ export async function getCalendarAppointments(
       guest_name, guest_phone, guest_email,
       clients(id, full_name, phone),
       staff(id, name, avatar_url),
-      services(id, name, duration_minutes, price_cents),
+      price_cents, services(id, name, duration_minutes, price_cents),
       reviews(id),
       intake_forms(id, signed_at)
     `)
@@ -388,7 +390,7 @@ export async function getAdminAppointments(filters: {
       guest_name, guest_phone, booking_source, admin_notes, intake_notes,
       clients(id, full_name, email, phone),
       staff(id, name),
-      services(id, name, price_cents, deposit_cents)
+      price_cents, services(id, name, price_cents, deposit_cents)
     `,
       { count: "exact" }
     )
@@ -520,12 +522,12 @@ export async function getClientProfile(id: string) {
       .from("appointments")
       .select(`
         id, status, start_time, payment_status, booking_source,
-        services(id, name, price_cents),
+        price_cents, services(id, name, price_cents),
         staff(id, name)
       `)
       .eq("client_id", id)
       .order("start_time", { ascending: false })
-      .limit(15),
+      .limit(500),
     supabase
       .from("reviews")
       .select("id, rating, comment, created_at, services(id, name)")
@@ -568,6 +570,7 @@ export async function getClientProfile(id: string) {
       start_time: string;
       payment_status: string;
       booking_source: string | null;
+      price_cents: number | null;
       services: { id: string; name: string; price_cents: number } | null;
       staff: { id: string; name: string } | null;
     }>,

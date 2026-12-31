@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { appointmentPrice } from "@/lib/appointments";
 
 // ─── Data helpers ─────────────────────────────────────────────────────────────
 
@@ -22,7 +23,7 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     supabase
       .from("appointments")
       .select(
-        "id, status, payment_status, start_time, services(id, name, price_cents, deposit_cents), staff(id, name)"
+        "id, status, payment_status, start_time, price_cents, services(id, name, price_cents, deposit_cents), staff(id, name)"
       )
       .gte("start_time", start.toISOString())
       .lte("start_time", end.toISOString())
@@ -39,6 +40,7 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     status: string;
     payment_status: string;
     start_time: string;
+    price_cents: number | null;
     services: { id: string; name: string; price_cents: number; deposit_cents: number } | null;
     staff: { id: string; name: string } | null;
   };
@@ -55,11 +57,12 @@ async function getReportData(range: "7d" | "30d" | "90d") {
   let depositRevenue = 0;
 
   for (const a of completed) {
-    const price = a.services?.price_cents ?? 0;
+    const price = appointmentPrice(a);
     completedRevenue += price;
     totalRevenueCents += price;
   }
   for (const a of confirmed) {
+    if (a.payment_status !== "deposit_paid") continue;
     const deposit = a.services?.deposit_cents ?? 0;
     depositRevenue += deposit;
     totalRevenueCents += deposit;
@@ -72,7 +75,7 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     if (!svc) continue;
     if (!byService[svc.id]) byService[svc.id] = { name: svc.name, count: 0, revenue: 0 };
     byService[svc.id].count++;
-    byService[svc.id].revenue += svc.price_cents;
+    byService[svc.id].revenue += appointmentPrice(a);
   }
 
   // Revenue by staff
@@ -82,7 +85,7 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     if (!stf) continue;
     if (!byStaff[stf.id]) byStaff[stf.id] = { name: stf.name, count: 0, revenue: 0 };
     byStaff[stf.id].count++;
-    byStaff[stf.id].revenue += a.services?.price_cents ?? 0;
+    byStaff[stf.id].revenue += appointmentPrice(a);
   }
 
   // Daily revenue for sparkline
@@ -92,8 +95,10 @@ async function getReportData(range: "7d" | "30d" | "90d") {
     const day = a.start_time.slice(0, 10);
     const earned =
       a.status === "completed"
-        ? (a.services?.price_cents ?? 0)
-        : (a.services?.deposit_cents ?? 0);
+        ? appointmentPrice(a)
+        : a.payment_status === "deposit_paid"
+          ? (a.services?.deposit_cents ?? 0)
+          : 0;
     dailyMap[day] = (dailyMap[day] ?? 0) + earned;
   }
 
