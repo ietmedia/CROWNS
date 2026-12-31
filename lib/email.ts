@@ -92,6 +92,7 @@ type Row = {
   clients: { full_name: string; email: string | null } | null;
   services: { name: string; price_cents: number; deposit_cents: number } | null;
   staff: { name: string } | null;
+  appointment_addons: { services: { name: string } | null }[] | null;
 };
 
 /**
@@ -107,7 +108,7 @@ export async function notifyBooking(appointmentId: string, event: BookingEvent) 
     const { data } = await supabaseAdmin()
       .from("appointments")
       .select(
-        "id, start_time, payment_status, price_cents, cancellation_reason, guest_name, guest_email, clients(full_name, email), services(name, price_cents, deposit_cents), staff(name)"
+        "id, start_time, payment_status, price_cents, cancellation_reason, guest_name, guest_email, clients(full_name, email), services(name, price_cents, deposit_cents), staff(name), appointment_addons(services(name))"
       )
       .eq("id", appointmentId)
       .maybeSingle();
@@ -118,12 +119,14 @@ export async function notifyBooking(appointmentId: string, event: BookingEvent) 
     const email = a.clients?.email || a.guest_email;
     const firstName = name.split(" ")[0];
     const service = a.services?.name ?? "Appointment";
+    const extras = (a.appointment_addons ?? []).flatMap((x) => x.services?.name ?? []);
     const when = formatWhen(a.start_time);
     const price = appointmentPrice(a);
 
     const rows: Layout["rows"] = [
       ["Service", service],
       ["When", when.full],
+      ...(extras.length ? [["Extras", extras.join(", ")] as [string, string]] : []),
       ...(a.staff ? [["Stylist", a.staff.name] as [string, string]] : []),
       ["Price", price > 0 ? money(price) : "Price varies"],
       ...(a.payment_status === "deposit_paid" && a.services

@@ -9,13 +9,15 @@ import type { Service } from "@/types";
 interface Props {
   service: Service;
   staffIdChoice: string;
-  onSelect: (startTime: string, endTime: string) => void;
+  addonIds: string[];
+  onSelect: (startTime: string) => void;
   onBack: () => void;
 }
 
 export default function Step3DateTime({
   service,
   staffIdChoice,
+  addonIds,
   onSelect,
   onBack,
 }: Props) {
@@ -33,7 +35,7 @@ export default function Step3DateTime({
     if (!selectedDate) return;
     let cancelled = false;
     setLoadingSlots(true);
-    getOpenSlots(selectedDate, staffIdChoice, service.id).then((open) => {
+    getOpenSlots(selectedDate, staffIdChoice, service.id, addonIds).then((open) => {
       if (cancelled) return;
       setSlots(open);
       setLoadingSlots(false);
@@ -41,7 +43,7 @@ export default function Step3DateTime({
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, staffIdChoice, service.id]);
+  }, [selectedDate, staffIdChoice, service.id, addonIds]);
 
   const prevMonth = () =>
     setCurrentMonth(
@@ -69,7 +71,7 @@ export default function Step3DateTime({
         onClick={onBack}
         className="flex items-center gap-2 text-text-secondary text-sm hover:text-gold transition-colors mb-8"
       >
-        ← Back to staff
+        ← Back
       </button>
 
       <div className="text-center mb-10">
@@ -183,7 +185,7 @@ export default function Step3DateTime({
                     key={slot.start}
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
-                    onClick={() => onSelect(slot.start, slot.end)}
+                    onClick={() => onSelect(slot.start)}
                     className="py-2.5 rounded-lg text-sm font-medium transition-all duration-200 border border-border-light text-text-secondary hover:border-border-gold hover:text-gold hover:glass-gold"
                   >
                     {formatTime(slot.start)}

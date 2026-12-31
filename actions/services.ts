@@ -23,6 +23,7 @@ export type ServiceRow = {
   finishing_time_minutes: number;
   requires_intake: boolean;
   is_addon: boolean;
+  price_is_from: boolean;
   created_at: string;
   // Joined (client-side merge in getServices):
   staff_ids: string[];
@@ -44,15 +45,16 @@ export type ServiceInput = {
   finishing_time_minutes: number;
   requires_intake: boolean;
   is_addon: boolean;
+  price_is_from: boolean;
 };
 
 const SERVICE_COLUMNS =
-  "id, name, category, description, duration_minutes, price_cents, deposit_cents, image_urls, image_keys, is_active, online_booking_enabled, requires_approval, buffer_before_minutes, buffer_after_minutes, processing_time_minutes, finishing_time_minutes, requires_intake, is_addon, created_at";
+  "id, name, category, description, duration_minutes, price_cents, deposit_cents, image_urls, image_keys, is_active, online_booking_enabled, requires_approval, buffer_before_minutes, buffer_after_minutes, processing_time_minutes, finishing_time_minutes, requires_intake, is_addon, price_is_from, created_at";
 
 function toRow(input: ServiceInput) {
   return {
     name: input.name.trim(),
-    category: input.category,
+    category: input.category.trim() || "Other",
     description: input.description.trim() || null,
     duration_minutes: input.duration_minutes,
     price_cents: input.price_cents,
@@ -65,6 +67,7 @@ function toRow(input: ServiceInput) {
     finishing_time_minutes: Math.max(0, input.finishing_time_minutes | 0),
     requires_intake: input.requires_intake,
     is_addon: input.is_addon,
+    price_is_from: input.price_is_from,
   };
 }
 
@@ -72,7 +75,7 @@ export async function getServices() {
   await requireAdmin();
   const supabase = supabaseAdmin();
   const [servicesRes, linkRes, addonRes] = await Promise.all([
-    supabase.from("services").select(SERVICE_COLUMNS).order("name"),
+    supabase.from("services").select(SERVICE_COLUMNS).order("sort_order", { nullsFirst: false }).order("name"),
     supabase.from("staff_services").select("service_id, staff_id"),
     supabase.from("service_addons").select("service_id, addon_service_id"),
   ]);

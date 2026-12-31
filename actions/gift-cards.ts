@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser, syncClient, requireAdmin } from "@/lib/current-user";
+import { getCurrentUser, requireAdmin } from "@/lib/current-user";
 
 export type GiftCard = {
   id: string;
@@ -27,39 +27,7 @@ function generateCode() {
   return code;
 }
 
-// ─── Client: purchase ─────────────────────────────────────────────────────────
-
-export async function purchaseGiftCard(input: {
-  amount_cents: number;
-  recipient_email: string;
-  message: string;
-}) {
-  if (input.amount_cents < 1000) return { error: "Minimum gift card amount is $10." };
-
-  const user = await getCurrentUser();
-  if (!user) return { error: "Please sign in to purchase a gift card." };
-  await syncClient(user);
-  const supabase = supabaseAdmin();
-
-  const code = generateCode();
-  const expiresAt = new Date();
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-
-  const { error } = await supabase.from("gift_cards").insert([
-    {
-      code,
-      amount_cents: input.amount_cents,
-      balance_cents: input.amount_cents,
-      purchased_by: user.id,
-      recipient_email: input.recipient_email.trim() || null,
-      message: input.message.trim() || null,
-      expires_at: expiresAt.toISOString(),
-    },
-  ]);
-  if (error) return { error: error.message };
-  revalidatePath("/gift-cards");
-  return { success: true, code };
-}
+// ─── Client ──────────────────────────────────────────────────────────────────
 
 export async function getMyGiftCards() {
   const supabase = supabaseAdmin();

@@ -100,10 +100,18 @@ type Ctx = {
   salonBlocks: Interval[]; // salon-wide blocked time — zeroes everyone
 };
 
+type VisitLength = {
+  /** Minutes the chosen add-ons put on top of the service. */
+  extraMinutes?: number;
+  /** Replaces the service's usual length, for a visit that already exists. */
+  durationMinutes?: number;
+};
+
 async function loadContext(
   date: string,
   serviceId: string,
-  staffIdChoice: string
+  staffIdChoice: string,
+  length: VisitLength = {}
 ): Promise<Ctx | null> {
   const supabase = supabaseAdmin();
 
@@ -118,6 +126,7 @@ async function loadContext(
   if (!serviceRes.data) return null;
 
   const svc = fp(serviceRes.data as Partial<ServiceFootprint>);
+  svc.duration_minutes = (length.durationMinutes ?? svc.duration_minutes) + (length.extraMinutes ?? 0);
   const settings =
     (settingsRes.data as typeof FALLBACK_SETTINGS | null) ?? FALLBACK_SETTINGS;
   const weekday = weekdayOf(date);
@@ -169,7 +178,7 @@ async function loadContext(
   // Blocking appointments.
   let apptQuery = supabase
     .from("appointments")
-    .select(`id, staff_id, start_time, status, services(${FOOTPRINT_COLUMNS})`)
+    .select(`id, staff_id, start_time, end_time, status, services(${FOOTPRINT_COLUMNS})`)
     .gte("start_time", from.toISOString())
     .lt("start_time", to.toISOString());
   if (staffIdChoice !== "any") apptQuery = apptQuery.eq("staff_id", staffIdChoice);
@@ -181,6 +190,7 @@ async function loadContext(
     id: string;
     staff_id: string | null;
     start_time: string;
+    end_time: string;
     status: string;
     services: Partial<ServiceFootprint> | Partial<ServiceFootprint>[] | null;
   }>) {
@@ -188,7 +198,12 @@ async function loadContext(
     const raw = Array.isArray(a.services) ? a.services[0] : a.services;
     const entry: BusyAppt = {
       id: a.id,
-      iv: busyIntervals(new Date(a.start_time).getTime(), fp(raw)),
+      // The visit's own length, not the service's usual one: add-ons, imported
+      // visits and edited times can all make it longer or shorter.
+      iv: busyIntervals(new Date(a.start_time).getTime(), {
+        ...fp(raw),
+        duration_minutes: (Date.parse(a.end_time) - Date.parse(a.start_time)) / 60_000,
+      }),
     };
     if (a.staff_id === null) {
       if (staffIdChoice === "any") unassigned.push(entry);
@@ -281,7 +296,7 @@ function freeCapacity(
   return freeCount - unassignedClashes;
 }
 
-type ComputeOpts = {
+type ComputeOpts = VisitLength & {
   date: string;
   staffIdChoice: string;
   serviceId: string;
@@ -293,8 +308,9 @@ export async function computeOpenSlots({
   staffIdChoice,
   serviceId,
   ignoreAppointmentId,
+  extraMinutes,
 }: ComputeOpts): Promise<Slot[]> {
-  const ctx = await loadContext(date, serviceId, staffIdChoice);
+  const ctx = await loadContext(date, serviceId, staffIdChoice, { extraMinutes });
   if (!ctx) return [];
 
   const openMin = parseHM(ctx.settings.open_time);
@@ -319,7 +335,7 @@ export async function computeOpenSlots({
 }
 
 /** Exact-range availability for writes (reschedule). Ignores the row being moved. */
-export async function isRangeAvailable(opts: {
+export async function isRangeAvailable(opts: VisitLength & {
   start: string;
   staffIdChoice: string;
   serviceId: string;
@@ -328,7 +344,7 @@ export async function isRangeAvailable(opts: {
   const date = new Date(opts.start).toLocaleDateString("en-CA", {
     timeZone: SALON_TZ,
   });
-  const ctx = await loadContext(date, opts.serviceId, opts.staffIdChoice);
+  const ctx = await loadContext(date, opts.serviceId, opts.staffIdChoice, opts);
   if (!ctx) return false;
   const ignoreIds = new Set(
     opts.ignoreAppointmentId ? [opts.ignoreAppointmentId] : []

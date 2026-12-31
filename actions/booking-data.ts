@@ -16,11 +16,12 @@ export async function getActiveServices(): Promise<Service[]> {
     .eq("is_active", true)
     .eq("online_booking_enabled", true)
     .eq("is_addon", false)
+    .order("sort_order", { nullsFirst: false })
     .order("name");
   return (data ?? []) as unknown as Service[];
 }
 
-/** Add-on services offered alongside a given main service (for the confirm step). */
+/** Add-on services offered alongside a given main service, in menu order. */
 export async function getServiceAddons(serviceId: string): Promise<Service[]> {
   const supabase = supabaseAdmin();
   const { data } = await supabase
@@ -29,7 +30,8 @@ export async function getServiceAddons(serviceId: string): Promise<Service[]> {
     .eq("service_id", serviceId);
   return ((data ?? []) as unknown as Array<{ addon: Service | null }>)
     .map((r) => r.addon)
-    .filter((s): s is Service => Boolean(s && (s as unknown as { is_active: boolean }).is_active));
+    .filter((s): s is Service => Boolean(s && (s as unknown as { is_active: boolean }).is_active))
+    .sort((a, b) => (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity));
 }
 
 /** Active staff who can perform a given service. */
@@ -79,7 +81,12 @@ export async function getBookingSettings(): Promise<BookingSettings> {
 export async function getOpenSlots(
   date: string,
   staffIdChoice: string,
-  serviceId: string
+  serviceId: string,
+  addonServiceIds: string[] = []
 ): Promise<Slot[]> {
-  return computeOpenSlots({ date, staffIdChoice, serviceId });
+  const addons = addonServiceIds.length ? await getServiceAddons(serviceId) : [];
+  const extraMinutes = addons
+    .filter((a) => addonServiceIds.includes(a.id))
+    .reduce((sum, a) => sum + a.duration_minutes, 0);
+  return computeOpenSlots({ date, staffIdChoice, serviceId, extraMinutes });
 }

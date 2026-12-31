@@ -13,19 +13,11 @@ import {
   setServiceStaff,
   setServiceAddons,
 } from "@/actions/services";
-
-const CATEGORIES = ["hair", "color", "nails", "skin", "other"] as const;
-const CATEGORY_LABELS: Record<string, string> = {
-  hair: "Hair",
-  color: "Color",
-  nails: "Nails",
-  skin: "Skin",
-  other: "Other",
-};
+import { categoryLabel, groupServices } from "@/lib/service-groups";
 
 const BLANK_FORM: ServiceInput = {
   name: "",
-  category: "hair",
+  category: "",
   description: "",
   duration_minutes: 60,
   price_cents: 0,
@@ -38,6 +30,7 @@ const BLANK_FORM: ServiceInput = {
   finishing_time_minutes: 0,
   requires_intake: false,
   is_addon: false,
+  price_is_from: false,
 };
 
 type FormState = ServiceInput;
@@ -105,9 +98,11 @@ function Toggle({
 
 function ServiceFormFields({
   form,
+  categories,
   onChange,
 }: {
   form: FormState;
+  categories: string[];
   onChange: (k: keyof FormState, v: string | number | boolean) => void;
 }) {
   return (
@@ -134,9 +129,9 @@ function ServiceFormFields({
             className="w-full bg-surface border border-border-light rounded-lg px-3 py-2 text-text-primary text-sm focus:outline-none focus:ring-1 focus:ring-gold"
           />
           <datalist id="service-categories">
-            {CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
+                {categoryLabel(c)}
               </option>
             ))}
           </datalist>
@@ -215,6 +210,9 @@ function ServiceFormFields({
         <Toggle label="This is an add-on" hint="Hidden from the main list; offered with other services"
           checked={form.is_addon}
           onChange={(b) => onChange("is_addon", b)} />
+        <Toggle label="Price is a starting point" hint={'Customers see "From" before the price'}
+          checked={form.price_is_from}
+          onChange={(b) => onChange("price_is_from", b)} />
       </div>
     </div>
   );
@@ -364,6 +362,7 @@ function inputFromRow(s: ServiceRow): ServiceInput {
     finishing_time_minutes: s.finishing_time_minutes,
     requires_intake: s.requires_intake,
     is_addon: s.is_addon,
+    price_is_from: s.price_is_from,
   };
 }
 
@@ -473,6 +472,14 @@ export default function ServicesManager({
     setSavingLinks(null);
   }
 
+  const categories = [...new Set(services.map((s) => s.category))];
+  // Archived services sit together at the bottom.
+  const groups = groupServices(services.filter((s) => s.is_active));
+  const archived = services.filter((s) => !s.is_active);
+  if (archived.length) {
+    groups.push({ category: "__archived", label: "Archived (hidden from customers)", services: archived });
+  }
+
   const addonOptions = services
     .filter((s) => s.is_addon)
     .map((s) => ({ id: s.id, label: s.name }));
@@ -489,7 +496,7 @@ export default function ServicesManager({
       ) : (
         <div className="glass rounded-2xl p-6">
           <h2 className="text-text-primary font-medium mb-4">New Service</h2>
-          <ServiceFormFields form={addForm} onChange={patchAdd} />
+          <ServiceFormFields categories={categories} form={addForm} onChange={patchAdd} />
           {addError && <p className="text-error text-xs mt-3">{addError}</p>}
           <p className="text-text-muted text-xs mt-3">
             Assign stylists and add-ons after creating it.
@@ -519,14 +526,20 @@ export default function ServicesManager({
         <p className="text-text-muted text-sm text-center py-12">No services yet. Add one above.</p>
       )}
 
-      {services.map((svc) => {
+      {groups.map((g) => (
+        <details key={g.category} open={g.services.some((s) => s.id === editingId) || undefined}>
+          <summary className="cursor-pointer rounded-xl bg-surface-elevated px-5 py-3 text-text-primary font-medium">
+            {g.label} <span className="text-text-muted text-sm font-normal">({g.services.length})</span>
+          </summary>
+          <div className="space-y-4 mt-4">
+      {g.services.map((svc) => {
         const zeroStaff =
           !svc.is_addon && svc.online_booking_enabled && svc.staff_ids.length === 0;
         return (
           <div key={svc.id} className={`glass rounded-2xl p-6 ${!svc.is_active ? "opacity-60" : ""}`}>
             {editingId === svc.id ? (
               <>
-                <ServiceFormFields form={editForm} onChange={patchEdit} />
+                <ServiceFormFields categories={categories} form={editForm} onChange={patchEdit} />
                 {editError && <p className="text-error text-xs mt-3">{editError}</p>}
                 <div className="flex items-center gap-3 mt-4">
                   <button
@@ -551,7 +564,7 @@ export default function ServicesManager({
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <h3 className="font-display text-xl text-text-primary">{svc.name}</h3>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-text-muted">
-                        {CATEGORY_LABELS[svc.category] ?? svc.category}
+                        {categoryLabel(svc.category)}
                       </span>
                       {svc.is_addon && (
                         <span className="text-xs px-2 py-0.5 rounded-full bg-purple-400/15 text-purple-200">
@@ -700,6 +713,9 @@ export default function ServicesManager({
           </div>
         );
       })}
+          </div>
+        </details>
+      ))}
     </div>
   );
 }

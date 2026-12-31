@@ -3,19 +3,13 @@
 import { useRef } from "react";
 import { motion, useInView } from "framer-motion";
 import Link from "next/link";
-
-const SERVICES = [
-  { icon: "🌿", title: "Natural Hair Care", price: "From $100", color: "#0D9488" },
-  { icon: "✨", title: "Scalp Rehab", price: "From $399", color: "#7B2FBE" },
-  { icon: "🔮", title: "Reiki Infused Services", price: "From $125", color: "#D4A017" },
-  { icon: "👑", title: "Beauty Assessment", price: "$150", color: "#A855F7" },
-  { icon: "🎬", title: "Editorial Styling", price: "From $350", color: "#2DD4BF" },
-  { icon: "💫", title: "Curl Rehab", price: "From $275", color: "#D4A017" },
-];
+import type { ServiceGroup } from "@/lib/service-groups";
+import { formatCents } from "@/lib/utils";
+import type { Service } from "@/types";
 
 const container = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.1 } },
+  show: { transition: { staggerChildren: 0.05 } },
 };
 
 const item = {
@@ -23,7 +17,7 @@ const item = {
   show: { opacity: 1, y: 0, transition: { duration: 0.6 } },
 };
 
-export default function ServicesPreview() {
+export default function ServicesPreview({ groups }: { groups: ServiceGroup<Service>[] }) {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-100px" });
 
@@ -64,42 +58,28 @@ export default function ServicesPreview() {
           variants={container}
           initial="hidden"
           animate={inView ? "show" : "hidden"}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
         >
-          {SERVICES.map((service) => (
-            <motion.div key={service.title} variants={item}>
-              <Link href="/book">
-                <motion.div
-                  whileHover={{ y: -8, scale: 1.02 }}
-                  transition={{ duration: 0.3 }}
-                  className="glass rounded-2xl p-10 h-full cursor-pointer text-center group relative overflow-hidden"
+          {groups.map((g) => {
+            const prices = g.services.map((s) => s.price_cents).filter((c) => c > 0);
+            return (
+              <motion.div key={g.category} variants={item}>
+                <Link
+                  href={`/book?category=${encodeURIComponent(g.category)}`}
+                  className="glass rounded-2xl px-6 py-5 h-full flex items-center justify-between gap-4 hover:border-border-gold transition-colors"
                 >
-                  {/* Color accent glow on hover */}
-                  <div
-                    className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl"
-                    style={{
-                      background: `radial-gradient(ellipse at center, ${service.color}15 0%, transparent 70%)`,
-                    }}
-                  />
-                  <div className="relative z-10">
-                    <div className="text-5xl mb-6">{service.icon}</div>
-                    <h3
-                      className="font-display text-2xl mb-4"
-                      style={{ color: "#FDF8F0" }}
-                    >
-                      {service.title}
-                    </h3>
-                    <span
-                      className="font-display text-lg"
-                      style={{ color: service.color }}
-                    >
-                      {service.price}
+                  <span className="font-display text-xl" style={{ color: "#FDF8F0" }}>
+                    {g.label}
+                  </span>
+                  {prices.length > 0 && (
+                    <span className="shrink-0 text-sm" style={{ color: "#D4A017" }}>
+                      From {formatCents(Math.min(...prices))}
                     </span>
-                  </div>
-                </motion.div>
-              </Link>
-            </motion.div>
-          ))}
+                  )}
+                </Link>
+              </motion.div>
+            );
+          })}
         </motion.div>
 
         {/* View all CTA */}

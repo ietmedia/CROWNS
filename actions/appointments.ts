@@ -17,8 +17,9 @@ export async function getMyAppointments() {
     .from("appointments")
     .select(
       `
-      id, status, payment_status, start_time, end_time, intake_notes, created_at,
-      services(id, name, duration_minutes, price_cents, deposit_cents),
+      id, status, payment_status, start_time, end_time, intake_notes, created_at, price_cents,
+      services(id, name, duration_minutes, price_cents, deposit_cents, requires_intake, price_is_from),
+      appointment_addons(services(name)),
       staff(id, name, role, avatar_url),
       reviews(id),
       intake_forms(id, signed_at)

@@ -8,6 +8,7 @@ const isPublic = createRouteMatcher([
   "/",
   "/sign-in(.*)",
   "/sign-up(.*)",
+  "/my-membership",
   "/admin/login(.*)",
   "/api/stripe/webhook",
   "/__clerk(.*)",

@@ -7,6 +7,7 @@ import {
   searchClients,
   createAdminBooking,
 } from "@/actions/admin";
+import { groupServices } from "@/lib/service-groups";
 import { BOOKING_SOURCES, SOURCE_LABEL } from "@/lib/booking-source";
 
 type FormData = Awaited<ReturnType<typeof getAdminBookingFormData>>;
@@ -297,10 +298,14 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
                   className="w-full bg-surface-card border border-border-light rounded-xl px-4 py-2.5 text-text-primary text-sm focus:outline-none focus:border-gold"
                 >
                   <option value="">Select a service…</option>
-                  {formData.services.map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} — {fmt(s.price_cents)} · {s.duration_minutes}min
-                    </option>
+                  {groupServices(formData.services).map(g => (
+                    <optgroup key={g.category} label={g.label}>
+                      {g.services.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} — {fmt(s.price_cents)} · {s.duration_minutes}min
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               )}

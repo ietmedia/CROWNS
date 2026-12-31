@@ -6,12 +6,16 @@ export function formatCents(cents: number): string {
   }).format(cents / 100);
 }
 
+// Always the salon's clock, whatever time zone the browser or server is in.
+const timeZone = "America/New_York";
+
 export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone,
   }).format(new Date(iso));
 }
 
@@ -20,6 +24,7 @@ export function formatTime(iso: string): string {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
+    timeZone,
   }).format(new Date(iso));
 }
 
@@ -27,32 +32,17 @@ export function formatDateTime(iso: string): string {
   return `${formatDate(iso)} at ${formatTime(iso)}`;
 }
 
-/** Generate bookable time slots for a given date, open/close times, and interval. */
-export function generateSlots(
-  date: string,
-  openTime: string,
-  closeTime: string,
-  intervalMinutes: number,
-  durationMinutes: number
-): { start: string; end: string }[] {
-  const [openH, openM] = openTime.split(":").map(Number);
-  const [closeH, closeM] = closeTime.split(":").map(Number);
+/** 210 → "3 hr 30 min" */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h && `${h} hr`, (m || !h) && `${m} min`].filter(Boolean).join(" ");
+}
 
-  // Parse as local date (not UTC) to avoid off-by-one-day in non-UTC timezones
-  const [y, mo, d] = date.split("-").map(Number);
-  const slots: { start: string; end: string }[] = [];
-
-  let current = new Date(y, mo - 1, d, openH, openM, 0, 0);
-  const close = new Date(y, mo - 1, d, closeH, closeM, 0, 0);
-
-  while (true) {
-    const end = new Date(current.getTime() + durationMinutes * 60_000);
-    if (end > close) break;
-    slots.push({ start: current.toISOString(), end: end.toISOString() });
-    current = new Date(current.getTime() + intervalMinutes * 60_000);
-  }
-
-  return slots;
+/** What a customer sees as the price: "$105", "From $65", or "Price varies". */
+export function servicePrice(s: { price_cents: number; price_is_from?: boolean }): string {
+  if (s.price_cents <= 0) return "Price varies";
+  return `${s.price_is_from ? "From " : ""}${formatCents(s.price_cents)}`;
 }
 
 export function cn(...classes: (string | undefined | false | null)[]): string {

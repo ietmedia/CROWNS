@@ -57,7 +57,7 @@ export default async function AdminBookingsPage({
     getActiveStaff(),
   ]);
 
-  type Appt = (typeof data)[number] & {
+  type Appt = Omit<(typeof data)[number], "appointment_addons"> & {
     guest_name: string | null;
     guest_phone: string | null;
     booking_source: string | null;
@@ -67,6 +67,7 @@ export default async function AdminBookingsPage({
     staff: { id: string; name: string } | null;
     price_cents: number | null;
     services: { id: string; name: string; price_cents: number; deposit_cents: number } | null;
+    appointment_addons: { services: { name: string } | null }[] | null;
   };
 
   function buildUrl(overrides: Record<string, string | undefined>) {
@@ -187,7 +188,7 @@ export default async function AdminBookingsPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {(data as Appt[]).map((appt) => {
+                  {(data as unknown as Appt[]).map((appt) => {
                     const { date, time } = fmtDateTime(appt.start_time);
                     return (
                       <tr key={appt.id} className="hover:bg-surface-elevated transition-colors">
@@ -205,6 +206,11 @@ export default async function AdminBookingsPage({
                         </td>
                         <td className="px-4 py-3 text-text-secondary">
                           {appt.services?.name ?? "—"}
+                          {Boolean(appt.appointment_addons?.length) && (
+                            <p className="text-text-muted text-xs">
+                              + {appt.appointment_addons!.flatMap((a) => a.services?.name ?? []).join(", ")}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-text-secondary">
                           {appt.staff?.name ?? "Any"}

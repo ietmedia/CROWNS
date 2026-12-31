@@ -1,4 +1,6 @@
 import { getMemberships, getAdminClientMemberships } from "@/actions/memberships";
+import { getPackages } from "@/actions/shop";
+import PackagesAdmin from "@/components/admin/PackagesAdmin";
 import MembershipsAdmin from "@/components/admin/MembershipsAdmin";
 
 function fmt(cents: number) {
@@ -10,9 +12,10 @@ function fmtDate(iso: string) {
 }
 
 export default async function MembershipsAdminPage() {
-  const [{ data: memberships }, { data: subscribers }] = await Promise.all([
+  const [{ data: memberships }, { data: subscribers }, packages] = await Promise.all([
     getMemberships(),
     getAdminClientMemberships(),
+    getPackages(),
   ]);
 
   const activeCount = subscribers.filter((s) => s.status === "active").length;
@@ -20,10 +23,18 @@ export default async function MembershipsAdminPage() {
   return (
     <div className="max-w-5xl">
       <div className="mb-8">
-        <h1 className="font-display text-4xl text-text-primary mb-1">Memberships</h1>
-        <p className="text-text-muted text-sm">{memberships.length} tiers · {activeCount} active subscribers</p>
+        <h1 className="font-display text-4xl text-text-primary mb-1">Memberships &amp; Packages</h1>
+        <p className="text-text-muted text-sm">
+          Customers see that these are available and customized in person, never the prices.
+        </p>
       </div>
 
+      <PackagesAdmin packages={packages} />
+
+      <h2 className="font-display text-2xl text-text-primary">Memberships</h2>
+      <p className="text-text-muted text-sm mb-3">
+        {memberships.length} saved · {activeCount} active {activeCount === 1 ? "member" : "members"}
+      </p>
       <MembershipsAdmin initialMemberships={memberships} />
 
       {/* Active subscribers */}

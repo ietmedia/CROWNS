@@ -1,11 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import type { Membership, ClientMembership } from "@/actions/memberships";
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
+import Link from "next/link";
+import type { ClientMembership } from "@/actions/memberships";
 
 function fmtDate(iso: string) {
   return new Date(iso + "T12:00:00").toLocaleDateString("en-US", {
@@ -15,28 +12,16 @@ function fmtDate(iso: string) {
 
 export default function MembershipPortal({
   currentMembership,
-  tiers,
-  subscribeFn,
   cancelFn,
 }: {
   currentMembership: ClientMembership | null;
-  tiers: Membership[];
-  subscribeFn: (id: string) => Promise<{ success?: boolean; error?: string }>;
   cancelFn: (id: string) => Promise<{ success?: boolean; error?: string }>;
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const activeMembership = currentMembership?.memberships as Membership | null;
-
-  function handleSubscribe(membershipId: string) {
-    setError(null);
-    startTransition(async () => {
-      const result = await subscribeFn(membershipId);
-      if (result.error) setError(result.error);
-    });
-  }
+  const activeMembership = currentMembership?.memberships ?? null;
 
   function handleCancel() {
     if (!currentMembership) return;
@@ -55,9 +40,6 @@ export default function MembershipPortal({
         <div className="glass-gold rounded-2xl p-8">
           <p className="text-text-muted text-xs uppercase tracking-widest mb-2">Active Membership</p>
           <h2 className="font-display text-3xl text-gradient-gold mb-1">{activeMembership.name}</h2>
-          <p className="text-gold text-xl font-medium mb-4">
-            {fmt(activeMembership.price_cents)}/{activeMembership.billing_interval === "quarterly" ? "quarter" : "month"}
-          </p>
           {activeMembership.description && (
             <p className="text-text-secondary text-sm mb-4">{activeMembership.description}</p>
           )}
@@ -113,45 +95,21 @@ export default function MembershipPortal({
     );
   }
 
-  // No membership — show tiers to pick from
+  // Prices are never shown here: Ashley builds each plan with the client in person.
   return (
-    <div className="space-y-6">
-      <p className="text-text-secondary">
-        Join a membership tier to unlock priority booking, exclusive discounts, and more.
+    <div className="glass-gold rounded-2xl p-8">
+      <h2 className="font-display text-3xl text-text-primary mb-3">Made for you, in person</h2>
+      <p className="text-text-secondary leading-relaxed mb-8">
+        Memberships and packages are available, and each one is customized. Start with the
+        Enchanted Experience, your first consultation with Ashley. You&rsquo;ll go over exactly what
+        your hair needs, and Ashley will put together the plan that fits you.
       </p>
-
-      {error && <p className="text-error text-sm">{error}</p>}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {tiers.map((tier) => (
-          <div key={tier.id} className="glass rounded-2xl p-6 flex flex-col">
-            <h3 className="font-display text-xl text-text-primary mb-1">{tier.name}</h3>
-            <p className="text-gold text-lg font-medium mb-2">
-              {fmt(tier.price_cents)}/{tier.billing_interval === "quarterly" ? "qtr" : "mo"}
-            </p>
-            {tier.description && (
-              <p className="text-text-secondary text-sm mb-3">{tier.description}</p>
-            )}
-            {tier.features.length > 0 && (
-              <ul className="space-y-1.5 mb-4 flex-1">
-                {tier.features.map((f, i) => (
-                  <li key={i} className="flex items-start gap-2 text-text-muted text-xs">
-                    <span className="text-gold mt-0.5">✓</span>
-                    <span>{f}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button
-              onClick={() => handleSubscribe(tier.id)}
-              disabled={isPending}
-              className="mt-auto bg-accent text-accent-foreground rounded-full py-2.5 text-sm font-medium hover:bg-gold-light transition-colors disabled:opacity-50"
-            >
-              {isPending ? "Processing…" : "Join Now"}
-            </button>
-          </div>
-        ))}
-      </div>
+      <Link
+        href="/book?category=New%20Client%20Directory"
+        className="inline-block bg-accent text-accent-foreground rounded-full px-8 py-3.5 text-sm font-medium hover:bg-gold-light transition-colors"
+      >
+        Book Your Enchanted Experience
+      </Link>
     </div>
   );
 }

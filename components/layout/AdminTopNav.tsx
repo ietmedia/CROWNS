@@ -27,7 +27,7 @@ const MENUS: Menu[] = [
     items: [
       { href: "/admin/clients", label: "Customers List" },
       { href: "/admin/reviews", label: "Reviews Management" },
-      { href: "/admin/memberships", label: "Memberships" },
+      { href: "/admin/memberships", label: "Memberships & Packages" },
       { href: "/admin/gift-cards", label: "Gift Cards" },
     ],
   },

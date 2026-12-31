@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser, syncClient, requireAdmin } from "@/lib/current-user";
+import { getCurrentUser, requireAdmin } from "@/lib/current-user";
 
 export type Membership = {
   id: string;
@@ -31,6 +31,7 @@ export type ClientMembership = {
 // ─── Admin ────────────────────────────────────────────────────────────────────
 
 export async function getMemberships() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data, error } = await supabase
     .from("memberships")
@@ -150,38 +151,6 @@ export async function getMyMembership() {
     .single();
 
   return { data: data as unknown as ClientMembership | null, error: error?.code === "PGRST116" ? null : error?.message ?? null };
-}
-
-export async function subscribeMembership(membershipId: string) {
-  const user = await getCurrentUser();
-  if (!user) return { error: "Not authenticated." };
-  await syncClient(user);
-  const supabase = supabaseAdmin();
-
-  // Check no active membership already
-  const { data: existing, error: checkError } = await supabase
-    .from("client_memberships")
-    .select("id")
-    .eq("client_id", user.id)
-    .eq("status", "active")
-    .maybeSingle();
-  if (checkError) return { error: "Failed to check membership status. Please try again." };
-  if (existing) return { error: "You already have an active membership." };
-
-  const nextMonth = new Date();
-  nextMonth.setMonth(nextMonth.getMonth() + 1);
-
-  const { error } = await supabase.from("client_memberships").insert([
-    {
-      client_id: user.id,
-      membership_id: membershipId,
-      status: "active",
-      next_billing_date: nextMonth.toISOString().slice(0, 10),
-    },
-  ]);
-  if (error) return { error: error.message };
-  revalidatePath("/my-membership");
-  return { success: true };
 }
 
 export async function cancelMyMembership(id: string) {

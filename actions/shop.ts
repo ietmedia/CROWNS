@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
+const PRODUCT_COLUMNS =
+  "id, name, description, price_cents, category, image_url, stripe_price_id, inventory, is_active, created_at";
+
 export type ShopProduct = {
   id: string;
   name: string;
@@ -17,12 +20,24 @@ export type ShopProduct = {
   created_at: string;
 };
 
+/** Ashley's packages are priced in person, so only the admin ever sees them. */
+export async function getPackages() {
+  await requireAdmin();
+  const { data } = await supabaseAdmin()
+    .from("shop_products")
+    .select(PRODUCT_COLUMNS)
+    .eq("category", "package")
+    .order("name");
+  return (data ?? []) as unknown as ShopProduct[];
+}
+
 export async function getShopProducts(adminView = false) {
   if (adminView) await requireAdmin();
   const supabase = supabaseAdmin();
   let query = supabase
     .from("shop_products")
-    .select("id, name, description, price_cents, category, image_url, stripe_price_id, inventory, is_active, created_at")
+    .select(PRODUCT_COLUMNS)
+    .neq("category", "package")
     .order("category")
     .order("name");
 
@@ -56,6 +71,7 @@ export async function createShopProduct(input: {
   if (error) return { error: error.message };
   revalidatePath("/shop");
   revalidatePath("/admin/shop");
+  revalidatePath("/admin/memberships");
   return { success: true };
 }
 
@@ -80,6 +96,7 @@ export async function updateShopProduct(id: string, input: {
   if (error) return { error: error.message };
   revalidatePath("/shop");
   revalidatePath("/admin/shop");
+  revalidatePath("/admin/memberships");
   return { success: true };
 }
 
@@ -93,5 +110,6 @@ export async function toggleShopProductActive(id: string, is_active: boolean) {
   if (error) return { error: error.message };
   revalidatePath("/shop");
   revalidatePath("/admin/shop");
+  revalidatePath("/admin/memberships");
   return { success: true };
 }

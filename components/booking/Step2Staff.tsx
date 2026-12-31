@@ -1,41 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getStaffForService } from "@/actions/booking-data";
 import type { Service, Staff } from "@/types";
 
 interface Props {
   service: Service;
-  onSelect: (staff: Staff | null, choice: string) => void;
+  staff: Staff[];
+  onSelect: (choice: string) => void;
   onBack: () => void;
 }
 
-export default function Step2Staff({ service, onSelect, onBack }: Props) {
-  const [staff, setStaff] = useState<Staff[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getStaffForService(service.id)
-      .then((data) => setStaff(data))
-      .finally(() => setLoading(false));
-  }, [service.id]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <div className="w-8 h-8 border-2 border-gold/30 border-t-gold rounded-full animate-spin" />
-      </div>
-    );
-  }
-
+export default function Step2Staff({ service, staff, onSelect, onBack }: Props) {
   return (
     <div>
       <button
         onClick={onBack}
         className="flex items-center gap-2 text-text-secondary text-sm hover:text-gold transition-colors mb-8"
       >
-        ← Back to services
+        ← Back
       </button>
 
       <div className="text-center mb-10">
@@ -58,7 +40,7 @@ export default function Step2Staff({ service, onSelect, onBack }: Props) {
           transition={{ duration: 0.35 }}
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.97 }}
-          onClick={() => onSelect(null, "any")}
+          onClick={() => onSelect("any")}
           className="glass-gold rounded-2xl p-6 text-left group border border-border-gold hover:glow-gold transition-all duration-300"
         >
           <div className="w-14 h-14 rounded-full bg-gold/15 border border-border-gold flex items-center justify-center mb-4">
@@ -68,7 +50,7 @@ export default function Step2Staff({ service, onSelect, onBack }: Props) {
             Any Available
           </h3>
           <p className="text-text-secondary text-xs">
-            We'll assign the best available stylist for your time.
+            We&rsquo;ll assign the best available stylist for your time.
           </p>
         </motion.button>
 
@@ -77,7 +59,7 @@ export default function Step2Staff({ service, onSelect, onBack }: Props) {
             key={s.id}
             staff={s}
             index={i + 1}
-            onSelect={() => onSelect(s, s.id)}
+            onSelect={() => onSelect(s.id)}
           />
         ))}
       </div>

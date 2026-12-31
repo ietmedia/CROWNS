@@ -2,7 +2,6 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { getMyGiftCards } from "@/actions/gift-cards";
-import GiftCardPurchase from "@/components/client/GiftCardPurchase";
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -26,8 +25,12 @@ export default async function GiftCardsPage() {
           <p className="text-text-muted">Give the gift of a luxury hair experience</p>
         </div>
 
-        {/* Purchase */}
-        <GiftCardPurchase />
+        <div className="glass rounded-2xl p-6">
+          <p className="text-text-secondary">
+            To buy a gift card, call or text the salon at{" "}
+            <a href="tel:470-495-8894" className="text-gold hover:text-gold-light">470-495-8894</a>.
+          </p>
+        </div>
 
         {/* My cards */}
         {cards.length > 0 && (

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { SiteSections } from "@/lib/site-sections";
 
 const SALON = {
   name: "Crowns Enchanted",
@@ -16,7 +17,7 @@ const SALON = {
   ],
 };
 
-export default function Footer() {
+export default function Footer({ sections }: { sections: SiteSections }) {
   return (
     <footer className="bg-surface border-t border-border">
       <div className="max-w-6xl mx-auto px-6 py-16">
@@ -93,14 +94,16 @@ export default function Footer() {
                 href="/my-membership"
                 className="text-text-secondary text-sm hover:text-text-primary transition-colors"
               >
-                Membership Plans
+                Memberships
               </Link>
-              <Link
-                href="/shop"
-                className="text-text-secondary text-sm hover:text-text-primary transition-colors"
-              >
-                Shop
-              </Link>
+              {sections.shop && (
+                <Link
+                  href="/shop"
+                  className="text-text-secondary text-sm hover:text-text-primary transition-colors"
+                >
+                  Shop
+                </Link>
+              )}
             </div>
           </div>
         </div>

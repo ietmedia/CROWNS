@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { averageRating, getAllReviews } from "@/lib/reviews";
 import { stripe } from "@/lib/stripe";
+import { addDays, salonInstant, salonToday } from "@/lib/salon-time";
 import { computeOpenSlots, isRangeAvailable, type Slot } from "@/lib/availability";
 import { countsAsRevenue, UPDATABLE_STATUSES, appointmentPrice } from "@/lib/appointments";
 
@@ -27,8 +28,9 @@ export async function getAdminBookingFormData() {
   const [servicesResult, staffResult, settingsResult] = await Promise.all([
     supabase
       .from("services")
-      .select("id, name, duration_minutes, price_cents, deposit_cents")
+      .select("id, name, category, duration_minutes, price_cents, deposit_cents")
       .eq("is_active", true)
+      .order("sort_order", { nullsFirst: false })
       .order("name"),
     supabase
       .from("staff")
@@ -38,7 +40,7 @@ export async function getAdminBookingFormData() {
     supabase.from("settings").select("open_time, close_time, slot_interval_minutes").limit(1).single(),
   ]);
   return {
-    services: (servicesResult.data ?? []) as { id: string; name: string; duration_minutes: number; price_cents: number; deposit_cents: number }[],
+    services: (servicesResult.data ?? []) as { id: string; name: string; category: string; duration_minutes: number; price_cents: number; deposit_cents: number }[],
     staff: (staffResult.data ?? []) as { id: string; name: string }[],
     settings: (settingsResult.data ?? { open_time: "09:00", close_time: "18:00", slot_interval_minutes: 30 }) as { open_time: string; close_time: string; slot_interval_minutes: number },
   };
@@ -122,10 +124,8 @@ export async function createAdminBooking(input: {
 export async function getAdminStats() {
   await requireAdmin();
   const supabase = supabaseAdmin();
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
+  const todayStart = salonInstant(salonToday(), 0);
+  const todayEnd = salonInstant(addDays(salonToday(), 1), 0);
 
   const [apptResult, clientResult, reviewResult] = await Promise.all([
     supabase
@@ -136,8 +136,8 @@ export async function getAdminStats() {
         staff(id, name),
         price_cents, services(id, name, price_cents, deposit_cents, duration_minutes)
       `)
-      .gte("start_time", todayStart.toISOString())
-      .lte("start_time", todayEnd.toISOString())
+      .gte("start_time", todayStart)
+      .lt("start_time", todayEnd)
       .order("start_time"),
     supabase
       .from("clients")
@@ -205,6 +205,7 @@ export type CalendarAppointment = {
     duration_minutes: number;
     price_cents: number;
   } | null;
+  appointment_addons: { services: { name: string } | null }[] | null;
   reviews: { id: string }[] | null;
   intake_forms: { id: string; signed_at: string | null }[] | null;
 };
@@ -229,6 +230,7 @@ export async function getCalendarAppointments(
       clients(id, full_name, phone),
       staff(id, name, avatar_url),
       price_cents, services(id, name, duration_minutes, price_cents),
+      appointment_addons(services(name)),
       reviews(id),
       intake_forms(id, signed_at)
     `)
@@ -336,12 +338,12 @@ export async function rescheduleAppointment(input: {
 
   const { data: appt } = await supabase
     .from("appointments")
-    .select("id, service_id, staff_id, start_time")
+    .select("id, service_id, staff_id, start_time, end_time")
     .eq("id", input.id)
     .maybeSingle();
   if (!appt) return { error: "Appointment not found." };
 
-  const row = appt as { service_id: string; staff_id: string | null; start_time: string };
+  const row = appt as { service_id: string; staff_id: string | null; start_time: string; end_time: string };
   const targetStaff =
     input.staffId !== undefined ? input.staffId : row.staff_id;
 
@@ -350,6 +352,7 @@ export async function rescheduleAppointment(input: {
     staffIdChoice: targetStaff ?? "any",
     serviceId: row.service_id,
     ignoreAppointmentId: input.id,
+    durationMinutes: (Date.parse(input.endTime) - Date.parse(input.startTime)) / 60_000,
   });
   if (!ok) return { error: "That time isn't free for this stylist." };
 
@@ -396,7 +399,8 @@ export async function getAdminAppointments(filters: {
       guest_name, guest_phone, booking_source, admin_notes, intake_notes,
       clients(id, full_name, email, phone),
       staff(id, name),
-      price_cents, services(id, name, price_cents, deposit_cents)
+      price_cents, services(id, name, price_cents, deposit_cents),
+      appointment_addons(services(name))
     `,
       { count: "exact" }
     )
@@ -410,12 +414,10 @@ export async function getAdminAppointments(filters: {
     query = query.eq("staff_id", filters.staff_id);
   }
   if (filters.date_from) {
-    query = query.gte("start_time", new Date(filters.date_from).toISOString());
+    query = query.gte("start_time", salonInstant(filters.date_from, 0));
   }
   if (filters.date_to) {
-    const end = new Date(filters.date_to);
-    end.setHours(23, 59, 59, 999);
-    query = query.lte("start_time", end.toISOString());
+    query = query.lt("start_time", salonInstant(addDays(filters.date_to, 1), 0));
   }
 
   const { data, count, error } = await query;

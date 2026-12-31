@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { appointmentPrice } from "@/lib/appointments";
+import { addDays, salonInstant } from "@/lib/salon-time";
 import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -39,16 +40,13 @@ export async function calculatePayroll(
   await requireAdmin();
   const supabase = supabaseAdmin();
 
-  const end = new Date(period_end);
-  end.setHours(23, 59, 59, 999);
-
   const [apptResult, staffResult, boothResult] = await Promise.all([
     supabase
       .from("appointments")
       .select("id, staff_id, price_cents, services(price_cents)")
       .eq("status", "completed")
-      .gte("start_time", new Date(period_start).toISOString())
-      .lte("start_time", end.toISOString()),
+      .gte("start_time", salonInstant(period_start, 0))
+      .lt("start_time", salonInstant(addDays(period_end, 1), 0)),
     supabase
       .from("staff")
       .select("id, name, commission_rate")

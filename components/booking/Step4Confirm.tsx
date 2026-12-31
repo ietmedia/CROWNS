@@ -1,58 +1,39 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { motion } from "framer-motion";
 import { createBooking, createCheckoutSession } from "@/actions/booking";
-import { getServiceAddons } from "@/actions/booking-data";
-import { formatCents, formatDateTime } from "@/lib/utils";
+import { formatCents, formatDateTime, formatMinutes, servicePrice } from "@/lib/utils";
 import type { Service, Staff } from "@/types";
 
 interface Props {
   service: Service;
+  addons: Service[]; // the extras already chosen
   staff: Staff | null;
   staffIdChoice: string;
   startTime: string;
-  endTime: string;
   onBack: () => void;
 }
 
 export default function Step4Confirm({
   service,
+  addons,
   staff,
   staffIdChoice,
   startTime,
-  endTime,
   onBack,
 }: Props) {
   const [intakeNotes, setIntakeNotes] = useState("");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
-  const [addons, setAddons] = useState<Service[]>([]);
-  const [chosenAddons, setChosenAddons] = useState<string[]>([]);
 
-  useEffect(() => {
-    getServiceAddons(service.id).then(setAddons);
-  }, [service.id]);
-
-  const addonList = addons.filter((a) => chosenAddons.includes(a.id));
-  const addonTotalCents = addonList.reduce((s, a) => s + a.price_cents, 0);
-  const addonMinutes = addonList.reduce((s, a) => s + a.duration_minutes, 0);
-  // Add-ons extend the stylist's time, so the appointment must end later.
-  const adjustedEndTime =
-    addonMinutes > 0
-      ? new Date(new Date(endTime).getTime() + addonMinutes * 60_000).toISOString()
-      : endTime;
+  const addonTotalCents = addons.reduce((sum, a) => sum + a.price_cents, 0);
+  const minutes = addons.reduce((sum, a) => sum + a.duration_minutes, service.duration_minutes);
 
   // Approval-required services can't take money up front — Ashley confirms first.
   const requiresDeposit = service.deposit_cents > 0 && !service.requires_approval;
-  const priceText = service.price_cents > 0 ? formatCents(service.price_cents) : "Price varies";
+  const priceText = servicePrice(service);
   const staffDisplay = staff ? staff.name : "Any available stylist";
-
-  function toggleAddon(id: string) {
-    setChosenAddons((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  }
 
   function handleSubmit() {
     setError("");
@@ -60,9 +41,8 @@ export default function Step4Confirm({
       serviceId: service.id,
       staffId: staffIdChoice === "any" ? null : staffIdChoice,
       startTime,
-      endTime: adjustedEndTime,
       intakeNotes,
-      addonServiceIds: chosenAddons,
+      addonServiceIds: addons.map((a) => a.id),
     };
 
     startTransition(async () => {
@@ -96,45 +76,16 @@ export default function Step4Confirm({
           <Row label="Service" value={service.name} />
           <Row
             label="Duration"
-            value={`${service.duration_minutes} minutes`}
+            value={formatMinutes(minutes)}
           />
           <Row label="Stylist" value={staffDisplay} />
           <Row label="Date & Time" value={formatDateTime(startTime)} />
 
-          {addons.length > 0 && (
-            <div className="border-t border-border-light pt-4">
-              <p className="text-text-secondary text-sm font-medium mb-2">
-                Add-ons <span className="text-text-muted font-normal">(optional)</span>
-              </p>
-              <div className="space-y-1.5">
-                {addons.map((a) => (
-                  <label
-                    key={a.id}
-                    className="flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2 text-sm text-text-secondary">
-                      <input
-                        type="checkbox"
-                        checked={chosenAddons.includes(a.id)}
-                        onChange={() => toggleAddon(a.id)}
-                        className="accent-gold"
-                      />
-                      {a.name}
-                    </span>
-                    <span className="text-sm text-text-primary">
-                      +{formatCents(a.price_cents)}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="border-t border-border-light pt-4 space-y-2">
             <Row label="Service Price" value={priceText} />
-            {addonTotalCents > 0 && (
-              <Row label="Add-ons" value={`+${formatCents(addonTotalCents)}`} />
-            )}
+            {addons.map((a) => (
+              <Row key={a.id} label={a.name} value={`+${formatCents(a.price_cents)}`} />
+            ))}
             {requiresDeposit ? (
               <Row
                 label="Deposit Due Now"
@@ -146,7 +97,7 @@ export default function Step4Confirm({
                 label="Due at Appointment"
                 value={
                   service.price_cents > 0
-                    ? formatCents(service.price_cents + addonTotalCents)
+                    ? servicePrice({ ...service, price_cents: service.price_cents + addonTotalCents })
                     : priceText
                 }
                 highlight
@@ -225,10 +176,10 @@ function Row({
   highlight?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-start justify-between gap-6">
       <span className="text-text-secondary text-sm">{label}</span>
       <span
-        className={`text-sm font-medium ${
+        className={`text-sm font-medium text-right ${
           highlight ? "text-gold" : "text-text-primary"
         }`}
       >

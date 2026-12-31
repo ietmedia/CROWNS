@@ -53,6 +53,8 @@ create table if not exists services (
   finishing_time_minutes  integer not null default 0,
   requires_intake         boolean not null default false,
   is_addon                boolean not null default false,   -- attach-only, hidden from the main list
+  sort_order              integer,                          -- place in the menu; categories follow their first service
+  price_is_from           boolean not null default false,   -- show the price as "From $X"
   created_at       timestamptz not null default now()
 );
 

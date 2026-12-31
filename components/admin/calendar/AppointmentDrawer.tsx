@@ -40,12 +40,11 @@ export default function AppointmentDrawer({
 
   if (!appt) return null;
 
-  const durationMin =
-    appt.services?.duration_minutes ??
-    Math.round(
-      (new Date(appt.end_time).getTime() - new Date(appt.start_time).getTime()) /
-        60000
-    );
+  // The visit's own length: extras, or an edited time, can make it longer.
+  const durationMin = Math.round(
+    (new Date(appt.end_time).getTime() - new Date(appt.start_time).getTime()) / 60000
+  );
+  const extras = (appt.appointment_addons ?? []).flatMap((a) => a.services?.name ?? []);
 
   function saveNote() {
     setError(null);
@@ -107,6 +106,7 @@ export default function AppointmentDrawer({
 
         <div className="px-6 py-5 space-y-5 text-sm">
           <Field label="Service" value={appt.services?.name ?? "—"} />
+          {extras.length > 0 && <Field label="Extras" value={extras.join(", ")} />}
           <Field
             label="When"
             value={new Date(appt.start_time).toLocaleString("en-US", {

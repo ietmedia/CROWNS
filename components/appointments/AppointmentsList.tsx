@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { getMyAppointments, cancelAppointment } from "@/actions/appointments";
-import { formatCents, formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatMinutes, servicePrice } from "@/lib/utils";
 import {
   STATUS_COLOR,
   statusLabel,
@@ -26,6 +26,8 @@ interface ServiceRow {
   duration_minutes: number;
   price_cents: number;
   deposit_cents: number;
+  requires_intake: boolean;
+  price_is_from: boolean;
 }
 
 interface StaffRow {
@@ -48,6 +50,8 @@ interface Appointment {
   end_time: string;
   intake_notes: string | null;
   created_at: string;
+  price_cents: number | null;
+  appointment_addons: { services: { name: string } | null }[] | null;
   services: ServiceRow | ServiceRow[] | null;
   staff: StaffRow | StaffRow[] | null;
   reviews: { id: string }[] | null;
@@ -70,6 +74,7 @@ function getIntakeForm(a: Appointment): IntakeFormStatus | null {
 }
 
 function needsIntake(appt: Appointment): boolean {
+  if (!getService(appt)?.requires_intake) return false;
   if (!isUpcomingClientFacing(appt.status)) return false;
   if (new Date(appt.start_time) <= new Date()) return false;
   const form = getIntakeForm(appt);
@@ -214,6 +219,11 @@ export default function AppointmentsList() {
                             <p className="text-text-secondary text-sm">
                               {formatDateTime(appt.start_time)}
                             </p>
+                            {Boolean(appt.appointment_addons?.length) && (
+                              <p className="text-text-secondary text-xs mt-1">
+                                + {appt.appointment_addons!.map((a) => a.services?.name).filter(Boolean).join(", ")}
+                              </p>
+                            )}
                             {stf && (
                               <p className="text-text-muted text-xs mt-1">
                                 with {stf.name}
@@ -223,12 +233,12 @@ export default function AppointmentsList() {
                           <div className="text-right shrink-0">
                             {svc && (
                               <p className="text-gold text-sm font-medium">
-                                {formatCents(svc.price_cents)}
+                                {servicePrice({ ...svc, price_cents: appt.price_cents ?? svc.price_cents })}
                               </p>
                             )}
                             {svc && (
                               <p className="text-text-muted text-xs">
-                                {svc.duration_minutes} min
+                                {formatMinutes(Math.round((Date.parse(appt.end_time) - Date.parse(appt.start_time)) / 60_000))}
                               </p>
                             )}
                           </div>

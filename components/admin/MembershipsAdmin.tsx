@@ -119,7 +119,7 @@ function MembershipFormFields({
           type="text"
           value={form.description}
           onChange={(e) => onChange("description", e.target.value)}
-          placeholder="One-line description shown on the membership page"
+          placeholder="One-line description"
           className="w-full bg-surface border border-border-light rounded-lg px-3 py-2 text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold"
         />
       </div>

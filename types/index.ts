@@ -2,7 +2,8 @@ import type { AppointmentStatus } from '@/lib/appointments'
 export type { AppointmentStatus } from '@/lib/appointments'
 export { APPOINTMENT_STATUSES } from '@/lib/appointments'
 export type PaymentStatus = 'none' | 'deposit_pending' | 'deposit_paid' | 'fully_paid'
-export type ServiceCategory = 'hair' | 'color' | 'nails' | 'skin' | 'other'
+/** Free text: Ashley names her own categories. */
+export type ServiceCategory = string
 export type StaffRole = 'stylist' | 'colorist' | 'nail_tech' | 'esthetician' | 'other'
 export type CampaignStatus = 'draft' | 'approved' | 'sent'
 export type CampaignChannel = 'telegram' | 'whatsapp' | 'imessage' | 'email' | 'all'
@@ -61,6 +62,8 @@ export interface Service {
   finishing_time_minutes: number
   requires_intake: boolean
   is_addon: boolean
+  sort_order: number | null
+  price_is_from: boolean
   created_at: string
 }
 

@@ -9,14 +9,14 @@ const STEPS = [
     number: "01",
     title: "Choose Your Service",
     description:
-      "Browse our holistic menu — from Scalp Rehab to Reiki Infused treatments. Each service is designed to heal, not just style.",
+      "Browse the menu by category, from silk presses and locs to scalp treatments, and add any extras you need.",
     color: "#D4A017",
   },
   {
     number: "02",
     title: "Book with Ease",
     description:
-      "Select your preferred stylist, pick a date and time, and secure your spot online. Deposits hold your appointment.",
+      "Pick the date and time that works for you and request your spot online, day or night.",
     color: "#7B2FBE",
   },
   {

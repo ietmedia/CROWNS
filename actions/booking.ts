@@ -8,14 +8,13 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, syncClient } from "@/lib/current-user";
 import { notifyBooking } from "@/lib/email";
 import { isRangeAvailable } from "@/lib/availability";
-import { getStaffForService } from "@/actions/booking-data";
+import { getServiceAddons, getStaffForService } from "@/actions/booking-data";
 import { DEFAULT_STATUS } from "@/lib/appointments";
 
 interface BookingInput {
   serviceId: string;
   staffId: string | null;
   startTime: string;
-  endTime: string;
   intakeNotes: string;
   addonServiceIds?: string[];
 }
@@ -41,7 +40,7 @@ async function attachAddons(
 async function prepareBooking(input: BookingInput) {
   const { data } = await supabaseAdmin()
     .from("services")
-    .select("id, name, deposit_cents, requires_approval")
+    .select("id, name, duration_minutes, price_cents, deposit_cents, requires_approval")
     .eq("id", input.serviceId)
     .eq("is_active", true)
     .eq("online_booking_enabled", true)
@@ -49,10 +48,18 @@ async function prepareBooking(input: BookingInput) {
   const service = data as {
     id: string;
     name: string;
+    duration_minutes: number;
+    price_cents: number;
     deposit_cents: number;
     requires_approval: boolean | null;
   } | null;
   if (!service) return { error: "This service isn't available right now." } as const;
+
+  // Only extras Ashley offers with this service count.
+  const chosen = input.addonServiceIds?.length
+    ? (await getServiceAddons(service.id)).filter((a) => input.addonServiceIds!.includes(a.id))
+    : [];
+  const extraMinutes = chosen.reduce((sum, a) => sum + a.duration_minutes, 0);
 
   const choices = input.staffId
     ? [input.staffId]
@@ -62,11 +69,21 @@ async function prepareBooking(input: BookingInput) {
       start: input.startTime,
       staffIdChoice: staffId,
       serviceId: service.id,
+      extraMinutes,
     });
     if (free) {
       return {
         service,
         staffId,
+        addonIds: chosen.map((a) => a.id),
+        endTime: new Date(
+          Date.parse(input.startTime) + (service.duration_minutes + extraMinutes) * 60_000
+        ).toISOString(),
+        // Left empty when the service has no set price, so it still reads "Price varies".
+        priceCents:
+          service.price_cents > 0
+            ? chosen.reduce((sum, a) => sum + a.price_cents, service.price_cents)
+            : null,
         depositCents: service.requires_approval ? 0 : service.deposit_cents,
       } as const;
     }
@@ -92,8 +109,9 @@ export async function createBooking(input: BookingInput) {
       staff_id: prepared.staffId,
       service_id: prepared.service.id,
       start_time: input.startTime,
-      end_time: input.endTime,
+      end_time: prepared.endTime,
       intake_notes: input.intakeNotes || null,
+      price_cents: prepared.priceCents,
       status: DEFAULT_STATUS,
       payment_status: "none",
       booking_source: "online",
@@ -105,7 +123,7 @@ export async function createBooking(input: BookingInput) {
     return { error: "Failed to create booking. Please try again." };
   }
 
-  await attachAddons(supabase, apptData.id, input.addonServiceIds);
+  await attachAddons(supabase, apptData.id, prepared.addonIds);
   after(() => notifyBooking(apptData.id, "requested"));
 
   revalidatePath("/my-appointments");
@@ -143,8 +161,9 @@ export async function createCheckoutSession(input: BookingInput) {
         staff_id: prepared.staffId,
         service_id: prepared.service.id,
         start_time: input.startTime,
-        end_time: input.endTime,
+        end_time: prepared.endTime,
         intake_notes: input.intakeNotes || null,
+        price_cents: prepared.priceCents,
         status: DEFAULT_STATUS,
         payment_status: "none",
         booking_source: "online",
@@ -157,7 +176,7 @@ export async function createCheckoutSession(input: BookingInput) {
     return { error: "Failed to reserve appointment slot. Please try again." };
   }
 
-  await attachAddons(supabase, apptData.id, input.addonServiceIds);
+  await attachAddons(supabase, apptData.id, prepared.addonIds);
 
   let session;
   try {
@@ -186,7 +205,7 @@ export async function createCheckoutSession(input: BookingInput) {
         service_id: prepared.service.id,
         staff_id: prepared.staffId,
         start_time: input.startTime,
-        end_time: input.endTime,
+        end_time: prepared.endTime,
         intake_notes: input.intakeNotes.slice(0, 500),
         appointment_id: apptData.id,
       },

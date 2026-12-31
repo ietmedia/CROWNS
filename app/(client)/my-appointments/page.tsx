@@ -5,16 +5,17 @@ import ClientNavbar from "@/components/layout/ClientNavbar";
 import AppointmentsList from "@/components/appointments/AppointmentsList";
 import BookingSuccess from "@/components/appointments/BookingSuccess";
 import ProfileBanner from "@/components/appointments/ProfileBanner";
+import { getSiteSections } from "@/lib/site-sections";
 import { getMyProfile } from "@/actions/profile";
 
-export default function MyAppointmentsPage({
+export default async function MyAppointmentsPage({
   searchParams,
 }: {
   searchParams: Promise<{ booked?: string }>;
 }) {
   return (
     <div className="min-h-screen bg-background">
-      <ClientNavbar />
+      <ClientNavbar sections={await getSiteSections()} />
       <div className="pt-24 pb-16 px-6 max-w-3xl mx-auto">
         <Suspense fallback={null}>
           <BookingSuccessWrapper searchParams={searchParams} />
