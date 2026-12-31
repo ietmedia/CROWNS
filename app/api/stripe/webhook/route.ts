@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
-import { sendBookingConfirmation } from "@/lib/email";
+import { notifyBooking } from "@/lib/email";
 
 export async function POST(request: NextRequest) {
   const body = await request.text();
@@ -60,44 +60,7 @@ export async function POST(request: NextRequest) {
           .eq("id", meta.client_id);
       }
 
-      // Send confirmation email — fire and forget; don't block webhook response
-      if (meta.client_id) {
-        const [clientRes, serviceRes, staffRes] = await Promise.all([
-          supabase
-            .from("clients")
-            .select("email, full_name")
-            .eq("id", meta.client_id)
-            .single(),
-          supabase
-            .from("services")
-            .select("name")
-            .eq("id", meta.service_id)
-            .single(),
-          meta.staff_id && meta.staff_id !== "any"
-            ? supabase
-                .from("staff")
-                .select("name")
-                .eq("id", meta.staff_id)
-                .single()
-            : Promise.resolve({ data: null, error: null }),
-        ]);
-
-        if (clientRes.data?.email) {
-          const client = clientRes.data as { email: string; full_name: string };
-          const service = serviceRes.data as { name: string } | null;
-          const staff = staffRes.data as { name: string } | null;
-
-          void sendBookingConfirmation({
-            to: client.email,
-            clientName: client.full_name,
-            serviceName: service?.name ?? "Appointment",
-            staffName: staff?.name ?? null,
-            startTime: meta.start_time,
-            depositPaid: session.amount_total ?? 0,
-            appointmentId: meta.appointment_id ?? "",
-          });
-        }
-      }
+      after(() => notifyBooking(meta.appointment_id, "confirmed"));
     }
 
     if (event.type === "invoice.payment_succeeded") {

@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { notifyBooking } from "@/lib/email";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/current-user";
 import { isUpcomingClientFacing } from "@/lib/appointments";
@@ -79,6 +81,7 @@ export async function cancelAppointment(id: string, reason: string) {
     .eq("client_id", user.id);
 
   if (error) return { error: "Failed to cancel. Please try again." };
+  after(() => notifyBooking(id, "cancelled_by_client"));
 
   revalidatePath("/my-appointments");
   return { success: true };

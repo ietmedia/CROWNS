@@ -2,10 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, syncClient } from "@/lib/current-user";
-import { sendBookingConfirmation, sendAdminBookingAlert } from "@/lib/email";
+import { notifyBooking } from "@/lib/email";
+import { isRangeAvailable } from "@/lib/availability";
+import { getStaffForService } from "@/actions/booking-data";
 import { DEFAULT_STATUS } from "@/lib/appointments";
 
 interface BookingInput {
@@ -14,9 +17,6 @@ interface BookingInput {
   startTime: string;
   endTime: string;
   intakeNotes: string;
-  depositCents: number;
-  priceLabel: string;
-  serviceName: string;
   addonServiceIds?: string[];
 }
 
@@ -34,9 +34,53 @@ async function attachAddons(
   if (error) console.error("[attachAddons]", error.message);
 }
 
+/**
+ * Re-checks what the browser sent. Prices, deposits and names come from the
+ * database, and "any stylist" is settled here so the visit lands on a calendar.
+ */
+async function prepareBooking(input: BookingInput) {
+  const { data } = await supabaseAdmin()
+    .from("services")
+    .select("id, name, deposit_cents, requires_approval")
+    .eq("id", input.serviceId)
+    .eq("is_active", true)
+    .eq("online_booking_enabled", true)
+    .maybeSingle();
+  const service = data as {
+    id: string;
+    name: string;
+    deposit_cents: number;
+    requires_approval: boolean | null;
+  } | null;
+  if (!service) return { error: "This service isn't available right now." } as const;
+
+  const choices = input.staffId
+    ? [input.staffId]
+    : (await getStaffForService(service.id)).map((s) => s.id);
+  for (const staffId of choices) {
+    const free = await isRangeAvailable({
+      start: input.startTime,
+      staffIdChoice: staffId,
+      serviceId: service.id,
+    });
+    if (free) {
+      return {
+        service,
+        staffId,
+        depositCents: service.requires_approval ? 0 : service.deposit_cents,
+      } as const;
+    }
+  }
+  return { error: "That time was just taken. Please pick another one." } as const;
+}
+
 export async function createBooking(input: BookingInput) {
   const user = await getCurrentUser();
   if (!user) return { error: "You must be signed in to book." };
+
+  const prepared = await prepareBooking(input);
+  if ("error" in prepared) return { error: prepared.error };
+  if (prepared.depositCents > 0) return { error: "This service needs a deposit to book." };
 
   await syncClient(user);
   const supabase = supabaseAdmin();
@@ -45,8 +89,8 @@ export async function createBooking(input: BookingInput) {
     .from("appointments")
     .insert([{
       client_id: user.id,
-      staff_id: input.staffId,
-      service_id: input.serviceId,
+      staff_id: prepared.staffId,
+      service_id: prepared.service.id,
       start_time: input.startTime,
       end_time: input.endTime,
       intake_notes: input.intakeNotes || null,
@@ -62,33 +106,7 @@ export async function createBooking(input: BookingInput) {
   }
 
   await attachAddons(supabase, apptData.id, input.addonServiceIds);
-
-  // Send confirmation email (fire-and-forget — don't block redirect)
-  const { data: clientRow } = await supabase
-    .from("clients")
-    .select("full_name, email")
-    .eq("id", user.id)
-    .single();
-
-  const clientName = (clientRow as { full_name: string } | null)?.full_name ?? "Guest";
-  const clientEmail = (clientRow as { email: string } | null)?.email ?? user.email ?? "";
-
-  void sendBookingConfirmation({
-    to: clientEmail,
-    clientName,
-    serviceName: input.serviceName,
-    staffName: null,
-    startTime: input.startTime,
-    depositPaid: 0,
-    appointmentId: apptData.id,
-    priceCents: input.priceLabel ? 0 : 0,
-  });
-  void sendAdminBookingAlert({
-    clientName,
-    clientEmail,
-    serviceName: input.serviceName,
-    startTime: input.startTime,
-  });
+  after(() => notifyBooking(apptData.id, "requested"));
 
   revalidatePath("/my-appointments");
   redirect("/my-appointments?booked=1");
@@ -97,6 +115,10 @@ export async function createBooking(input: BookingInput) {
 export async function createCheckoutSession(input: BookingInput) {
   const user = await getCurrentUser();
   if (!user) return { error: "You must be signed in to book." };
+
+  const prepared = await prepareBooking(input);
+  if ("error" in prepared) return { error: prepared.error };
+  if (prepared.depositCents <= 0) return createBooking(input);
 
   await syncClient(user);
   const supabase = supabaseAdmin();
@@ -118,8 +140,8 @@ export async function createCheckoutSession(input: BookingInput) {
     .insert([
       {
         client_id: user.id,
-        staff_id: input.staffId,
-        service_id: input.serviceId,
+        staff_id: prepared.staffId,
+        service_id: prepared.service.id,
         start_time: input.startTime,
         end_time: input.endTime,
         intake_notes: input.intakeNotes || null,
@@ -150,9 +172,9 @@ export async function createCheckoutSession(input: BookingInput) {
         {
           price_data: {
             currency: "usd",
-            unit_amount: input.depositCents,
+            unit_amount: prepared.depositCents,
             product_data: {
-              name: `Deposit — ${input.serviceName}`,
+              name: `Deposit — ${prepared.service.name}`,
               description: `Appointment deposit. Remaining balance due at appointment.`,
             },
           },
@@ -161,8 +183,8 @@ export async function createCheckoutSession(input: BookingInput) {
       ],
       metadata: {
         client_id: user.id,
-        service_id: input.serviceId,
-        staff_id: input.staffId ?? "any",
+        service_id: prepared.service.id,
+        staff_id: prepared.staffId,
         start_time: input.startTime,
         end_time: input.endTime,
         intake_notes: input.intakeNotes.slice(0, 500),

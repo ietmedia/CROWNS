@@ -1,7 +1,13 @@
+import "server-only";
 import { Resend } from "resend";
+import { supabaseAdmin } from "@/lib/supabase";
+import { appointmentPrice } from "@/lib/appointments";
 
 const FROM = process.env.RESEND_FROM_EMAIL || "Crowns Enchanted <onboarding@resend.dev>";
 const ADMIN_EMAIL = "ashleyharris977@gmail.com";
+const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://crownsenchanted.com";
+const PHONE = "470-495-8894";
+const ADDRESS = "2900 Delk Road SE, Suite 17, Marietta, GA 30067";
 
 let _resend: Resend | null = null;
 function resend(): Resend | null {
@@ -12,210 +18,195 @@ function resend(): Resend | null {
 }
 
 /** Sends an email via Resend. No-ops (logs) when RESEND_API_KEY is unset. */
-async function sendEmail(opts: {
-  to: string;
-  subject: string;
-  html: string;
-  replyTo?: string;
-}): Promise<{ error: unknown }> {
+async function sendEmail(opts: { to: string; subject: string; html: string; replyTo?: string }) {
   const client = resend();
   if (!client) {
-    console.warn(`[email] RESEND_API_KEY not set — skipped "${opts.subject}" to ${opts.to}`);
-    return { error: null };
+    console.warn(`[email] RESEND_API_KEY not set, skipped "${opts.subject}"`);
+    return;
   }
-  const { error } = await client.emails.send({
-    from: FROM,
-    to: opts.to,
-    subject: opts.subject,
-    html: opts.html,
-    ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
-  });
-  return { error };
+  const { error } = await client.emails.send({ from: FROM, ...opts });
+  if (error) console.error(`[email] "${opts.subject}" failed:`, error);
 }
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-type BookingEmailData = {
-  to: string;
-  clientName: string;
-  serviceName: string;
-  staffName: string | null;
-  startTime: string;
-  depositPaid: number;
-  appointmentId: string;
-  priceCents?: number;
-};
+const money = (cents: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export async function sendBookingConfirmation(data: BookingEmailData) {
-
-  const start = new Date(data.startTime);
-  const dateStr = start.toLocaleDateString("en-US", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric",
-  });
-  const timeStr = start.toLocaleTimeString("en-US", {
-    hour: "numeric", minute: "2-digit", hour12: true,
-  });
-  const depositStr = new Intl.NumberFormat("en-US", {
-    style: "currency", currency: "USD",
-  }).format(data.depositPaid / 100);
-
-  const html = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Booking Confirmed — Crowns Enchanted</title>
-</head>
-<body style="margin:0;padding:0;background:#0a0808;font-family:'Georgia',serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#0a0808;padding:40px 16px;">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;">
-
-        <!-- Header -->
-        <tr>
-          <td style="text-align:center;padding-bottom:32px;">
-            <p style="margin:0;font-size:28px;color:#c9a84c;letter-spacing:4px;text-transform:uppercase;">Crowns Enchanted</p>
-            <p style="margin:8px 0 0;font-size:13px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Luxury Natural Hair Care</p>
-          </td>
-        </tr>
-
-        <!-- Card -->
-        <tr>
-          <td style="background:rgba(255,255,255,0.04);border:1px solid rgba(201,168,76,0.2);border-radius:16px;padding:40px 32px;">
-            <p style="margin:0 0 8px;font-size:13px;color:#c9a84c;letter-spacing:3px;text-transform:uppercase;">Booking Confirmed</p>
-            <h1 style="margin:0 0 32px;font-size:26px;color:#f5f0ea;font-weight:normal;">
-              You're all set, ${escapeHtml(data.clientName)}
-            </h1>
-
-            <!-- Details -->
-            <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:32px;">
-              <tr>
-                <td style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.08);">
-                  <p style="margin:0;font-size:11px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Service</p>
-                  <p style="margin:4px 0 0;font-size:16px;color:#f5f0ea;">${escapeHtml(data.serviceName)}</p>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.08);">
-                  <p style="margin:0;font-size:11px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Date &amp; Time</p>
-                  <p style="margin:4px 0 0;font-size:16px;color:#f5f0ea;">${dateStr} at ${timeStr}</p>
-                </td>
-              </tr>
-              ${data.staffName ? `
-              <tr>
-                <td style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.08);">
-                  <p style="margin:0;font-size:11px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Stylist</p>
-                  <p style="margin:4px 0 0;font-size:16px;color:#f5f0ea;">${escapeHtml(data.staffName!)}</p>
-                </td>
-              </tr>` : ""}
-              <tr>
-                <td style="padding:12px 0;">
-                  <p style="margin:0;font-size:11px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Deposit Paid</p>
-                  <p style="margin:4px 0 0;font-size:16px;color:#c9a84c;">${depositStr}</p>
-                </td>
-              </tr>
-            </table>
-
-            <!-- Address -->
-            <div style="background:rgba(201,168,76,0.08);border-radius:10px;padding:16px 20px;margin-bottom:32px;">
-              <p style="margin:0;font-size:12px;color:#8a7a6a;letter-spacing:2px;text-transform:uppercase;">Location</p>
-              <p style="margin:6px 0 0;font-size:14px;color:#f5f0ea;">2900 Delk Road SE, Suite 17<br>Marietta, GA 30067</p>
-            </div>
-
-            <!-- Intake form CTA -->
-            <div style="background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.3);border-radius:12px;padding:20px 24px;margin-bottom:24px;">
-              <p style="margin:0 0 6px;font-size:13px;color:#c9a84c;font-weight:bold;">📋 Complete Your Beauty Consultation</p>
-              <p style="margin:0 0 14px;font-size:13px;color:#b0a090;line-height:1.5;">
-                Help your stylist prepare for your visit by sharing your hair history, goals, and any health considerations.
-              </p>
-              <a href="${process.env.NEXT_PUBLIC_APP_URL}/intake/${data.appointmentId}"
-                 style="display:inline-block;background:linear-gradient(135deg,#c9a84c,#e8c96c);color:#1A1A2E;padding:10px 22px;border-radius:50px;font-size:13px;font-weight:600;text-decoration:none;">
-                Fill Out Intake Form →
-              </a>
-            </div>
-
-            <!-- My Appointments link -->
-            <div style="text-align:center;margin-bottom:24px;">
-              <a href="${process.env.NEXT_PUBLIC_APP_URL}/my-appointments"
-                 style="color:#8a7a6a;font-size:13px;text-decoration:underline;">
-                View My Appointments
-              </a>
-            </div>
-
-            <!-- Policy note -->
-            <p style="margin:0;font-size:12px;color:#8a7a6a;line-height:1.6;">
-              Cancellations require 24 hours notice. A $50 no-show fee applies for missed appointments.
-              To reschedule or cancel, visit your appointments page or call <a href="tel:4704958894" style="color:#c9a84c;">470-495-8894</a>.
-            </p>
-          </td>
-        </tr>
-
-        <!-- Footer -->
-        <tr>
-          <td style="text-align:center;padding-top:32px;">
-            <p style="margin:0;font-size:11px;color:#5a4a3a;">
-              &copy; Crowns Enchanted &nbsp;·&nbsp; Marietta, GA &nbsp;·&nbsp;
-              <a href="mailto:Info@crownsenchanted.com" style="color:#8a7a6a;">Info@crownsenchanted.com</a>
-            </p>
-          </td>
-        </tr>
-
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
-
-  const { error } = await sendEmail({
-    to: data.to,
-    replyTo: ADMIN_EMAIL,
-    subject: `✓ Confirmed: ${data.serviceName} on ${dateStr}`,
-    html,
-  });
-
-  if (error) {
-    console.error("[email] Booking confirmation failed:", error);
-  }
+/** "Thursday, January 7, 2027 at 11:00 AM", always in the salon's time zone. */
+function formatWhen(iso: string) {
+  const d = new Date(iso);
+  const timeZone = "America/New_York";
+  const date = d.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone });
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+  return { date, full: `${date} at ${time}` };
 }
 
-export async function sendAdminBookingAlert(opts: {
-  clientName: string;
-  clientEmail: string;
-  serviceName: string;
-  startTime: string;
-}) {
-  const start = new Date(opts.startTime);
-  const dateStr = start.toLocaleDateString("en-US", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric",
-    timeZone: "America/New_York",
-  });
-  const timeStr = start.toLocaleTimeString("en-US", {
-    hour: "numeric", minute: "2-digit", hour12: true, timeZone: "America/New_York",
-  });
+type Layout = {
+  title: string;
+  intro: string;
+  rows: [label: string, value: string][];
+  buttons?: { label: string; url: string }[];
+  note?: string;
+};
 
-  const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#1A1A2E;font-family:sans-serif">
-  <div style="max-width:480px;margin:0 auto">
-    <h2 style="color:#D4A017;font-family:Georgia,serif;margin:0 0 16px">New Booking 🎉</h2>
-    <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(212,160,23,0.2);border-radius:12px;padding:20px">
-      <p style="color:#C4B8DC;margin:0 0 8px"><strong style="color:#F2EEF8">Client:</strong> ${escapeHtml(opts.clientName)}</p>
-      <p style="color:#C4B8DC;margin:0 0 8px"><strong style="color:#F2EEF8">Email:</strong> ${escapeHtml(opts.clientEmail)}</p>
-      <p style="color:#C4B8DC;margin:0 0 8px"><strong style="color:#F2EEF8">Service:</strong> ${escapeHtml(opts.serviceName)}</p>
-      <p style="color:#C4B8DC;margin:0"><strong style="color:#F2EEF8">When:</strong> ${dateStr} at ${timeStr}</p>
-    </div>
-    <p style="color:#6B5F8A;font-size:12px;margin-top:16px">Log in to admin to confirm or manage this booking.</p>
-  </div>
-</body></html>`;
+/** Email clients ignore stylesheets, so everything is a table with inline styles. */
+function layout({ title, intro, rows, buttons = [], note }: Layout) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title></head>
+<body style="margin:0;padding:0;background:#f4f0f6;font-family:Helvetica,Arial,sans-serif;color:#2b2b2b;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f0f6;padding:32px 16px;"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
+<tr><td style="background:#2d0a4e;border-radius:16px 16px 0 0;padding:28px 32px;text-align:center;font-family:Georgia,serif;font-size:26px;color:#d4a017;">Crowns Enchanted</td></tr>
+<tr><td style="background:#ffffff;border-radius:0 0 16px 16px;padding:32px;">
+<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-size:24px;font-weight:normal;color:#2d0a4e;">${escapeHtml(title)}</h1>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.6;">${escapeHtml(intro)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+${rows.map(([label, value]) => `<tr><td style="padding:10px 12px 10px 0;border-bottom:1px solid #e8e0ec;font-size:14px;color:#6b5f73;vertical-align:top;width:110px;">${escapeHtml(label)}</td><td style="padding:10px 0;border-bottom:1px solid #e8e0ec;font-size:15px;">${escapeHtml(value)}</td></tr>`).join("\n")}
+</table>
+${buttons.map((b, i) => `<a href="${escapeHtml(b.url)}" style="display:inline-block;margin:0 8px 12px 0;padding:12px 22px;border-radius:50px;font-size:14px;font-weight:bold;text-decoration:none;${i === 0 ? "background:#8f5f96;color:#ffffff;" : "border:1px solid #8f5f96;color:#8f5f96;"}">${escapeHtml(b.label)}</a>`).join("\n")}
+${note ? `<p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:#6b5f73;">${escapeHtml(note)}</p>` : ""}
+</td></tr>
+<tr><td style="padding:20px;text-align:center;font-size:12px;line-height:1.6;color:#6b5f73;">Crowns Enchanted, ${ADDRESS}<br>${PHONE}</td></tr>
+</table></td></tr></table></body></html>`;
+}
 
-  const { error } = await sendEmail({
-    to: ADMIN_EMAIL,
-    subject: `New Booking: ${opts.clientName} — ${opts.serviceName}`,
-    html,
-  });
+export type BookingEvent =
+  | "requested" // customer booked, no deposit: waits for Ashley
+  | "confirmed" // deposit paid, or Ashley accepted / added it
+  | "rescheduled"
+  | "cancelled_by_salon"
+  | "cancelled_by_client";
 
-  if (error) {
-    console.error("[email] Admin booking alert failed:", error);
+type Row = {
+  id: string;
+  start_time: string;
+  payment_status: string;
+  price_cents: number | null;
+  cancellation_reason: string | null;
+  guest_name: string | null;
+  guest_email: string | null;
+  clients: { full_name: string; email: string | null } | null;
+  services: { name: string; price_cents: number; deposit_cents: number } | null;
+  staff: { name: string } | null;
+};
+
+/**
+ * Emails the people who need to know about a booking. Everything is read from
+ * the database, so callers only say what happened. Never throws, and stays quiet
+ * for visits in the past (Ashley tidying up old records).
+ *
+ * Call it inside `after()`: a promise left running is dropped once the
+ * serverless function has answered.
+ */
+export async function notifyBooking(appointmentId: string, event: BookingEvent) {
+  try {
+    const { data } = await supabaseAdmin()
+      .from("appointments")
+      .select(
+        "id, start_time, payment_status, price_cents, cancellation_reason, guest_name, guest_email, clients(full_name, email), services(name, price_cents, deposit_cents), staff(name)"
+      )
+      .eq("id", appointmentId)
+      .maybeSingle();
+    const a = data as unknown as Row | null;
+    if (!a || new Date(a.start_time) < new Date()) return;
+
+    const name = a.clients?.full_name ?? a.guest_name ?? "Guest";
+    const email = a.clients?.email || a.guest_email;
+    const firstName = name.split(" ")[0];
+    const service = a.services?.name ?? "Appointment";
+    const when = formatWhen(a.start_time);
+    const price = appointmentPrice(a);
+
+    const rows: Layout["rows"] = [
+      ["Service", service],
+      ["When", when.full],
+      ...(a.staff ? [["Stylist", a.staff.name] as [string, string]] : []),
+      ["Price", price > 0 ? money(price) : "Price varies"],
+      ...(a.payment_status === "deposit_paid" && a.services
+        ? [["Deposit paid", money(a.services.deposit_cents)] as [string, string]]
+        : []),
+    ];
+    const jobs: Promise<void>[] = [];
+
+    if (email && event !== "cancelled_by_client") {
+      const copy = {
+        requested: {
+          subject: `We got your booking request: ${service}`,
+          title: `Thanks, ${firstName}. We got your request.`,
+          intro: "Ashley will look it over and you'll get another email once it's confirmed.",
+        },
+        confirmed: {
+          subject: `Confirmed: ${service} on ${when.date}`,
+          title: `You're booked, ${firstName}`,
+          intro: "Your appointment is confirmed. We look forward to seeing you.",
+        },
+        rescheduled: {
+          subject: `New time: ${service} on ${when.date}`,
+          title: `Your appointment has a new time, ${firstName}`,
+          intro: `Here are the new details. If this time doesn't work, call us at ${PHONE}.`,
+        },
+        cancelled_by_salon: {
+          subject: `Cancelled: ${service} on ${when.date}`,
+          title: "Your appointment was cancelled",
+          intro: `Hi ${firstName}, this appointment has been cancelled. To pick a new time, book online or call us at ${PHONE}.`,
+        },
+      }[event];
+      const cancelled = event === "cancelled_by_salon";
+      jobs.push(
+        sendEmail({
+          to: email,
+          replyTo: ADMIN_EMAIL,
+          subject: copy.subject,
+          html: layout({
+            title: copy.title,
+            intro: copy.intro,
+            rows: cancelled ? rows.slice(0, 2) : [...rows, ["Where", ADDRESS]],
+            buttons: cancelled
+              ? [{ label: "Book a new time", url: `${SITE}/book` }]
+              : [{ label: "View my appointments", url: `${SITE}/my-appointments` }],
+            note: cancelled ? undefined : `Need to change something? Use the button above or call ${PHONE}.`,
+          }),
+        })
+      );
+    }
+
+    // Ashley hears about what customers do, not about her own changes.
+    const online = event === "requested" || (event === "confirmed" && a.payment_status === "deposit_paid");
+    if (online || event === "cancelled_by_client") {
+      const cancelled = event === "cancelled_by_client";
+      jobs.push(
+        sendEmail({
+          to: ADMIN_EMAIL,
+          ...(email ? { replyTo: email } : {}),
+          subject: `${cancelled ? "Cancelled" : "New booking"}: ${name}, ${service}`,
+          html: layout({
+            title: cancelled ? `${name} cancelled` : `New booking from ${name}`,
+            intro: cancelled
+              ? "This time is open again on your calendar."
+              : event === "requested"
+                ? "This one is waiting for you to confirm it."
+                : "The deposit is paid, so it's already confirmed.",
+            rows: [
+              ["Customer", name],
+              ...(email ? [["Email", email] as [string, string]] : []),
+              ...rows,
+              ...(cancelled && a.cancellation_reason ? [["Reason", a.cancellation_reason] as [string, string]] : []),
+            ],
+            buttons: [
+              cancelled
+                ? { label: "Open calendar", url: `${SITE}/admin/calendar` }
+                : { label: "Open bookings", url: `${SITE}/admin/bookings` },
+            ],
+          }),
+        })
+      );
+    }
+    await Promise.all(jobs);
+  } catch (err) {
+    console.error("[email] notifyBooking failed:", err);
   }
 }

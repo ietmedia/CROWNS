@@ -24,10 +24,10 @@ export default function BookingSuccess() {
           <span className="text-gold text-xl">✦</span>
           <div>
             <p className="text-text-primary text-sm font-medium">
-              Your appointment is confirmed!
+              We got your booking!
             </p>
             <p className="text-text-secondary text-xs">
-              We'll be in touch with reminders as your appointment approaches.
+              You can see its status below. We'll email you when anything changes.
             </p>
           </div>
         </motion.div>

@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { notifyBooking } from "@/lib/email";
 import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { averageRating, getAllReviews } from "@/lib/reviews";
@@ -91,7 +93,7 @@ export async function createAdminBooking(input: {
   }
 
   const supabase = supabaseAdmin();
-  const { error } = await supabase.from("appointments").insert([{
+  const { data: created, error } = await supabase.from("appointments").insert([{
     client_id: input.clientId ?? null,
     guest_name: input.guestName?.trim() ?? null,
     guest_phone: input.guestPhone?.trim() ?? null,
@@ -104,9 +106,10 @@ export async function createAdminBooking(input: {
     status: "confirmed",
     payment_status: "none",
     booking_source: input.bookingSource || "admin",
-  }]);
+  }]).select("id").single();
 
   if (error) return { error: `Failed to create booking: ${error.message}` };
+  after(() => notifyBooking(created.id, "confirmed"));
 
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/bookings");
@@ -333,12 +336,12 @@ export async function rescheduleAppointment(input: {
 
   const { data: appt } = await supabase
     .from("appointments")
-    .select("id, service_id, staff_id")
+    .select("id, service_id, staff_id, start_time")
     .eq("id", input.id)
     .maybeSingle();
   if (!appt) return { error: "Appointment not found." };
 
-  const row = appt as { service_id: string; staff_id: string | null };
+  const row = appt as { service_id: string; staff_id: string | null; start_time: string };
   const targetStaff =
     input.staffId !== undefined ? input.staffId : row.staff_id;
 
@@ -360,6 +363,9 @@ export async function rescheduleAppointment(input: {
     })
     .eq("id", input.id);
   if (error) return { error: "Failed to reschedule." };
+  if (new Date(row.start_time).getTime() !== new Date(input.startTime).getTime()) {
+    after(() => notifyBooking(input.id, "rescheduled"));
+  }
 
   revalidatePath("/admin/calendar");
   revalidatePath("/admin/bookings");
@@ -449,12 +455,27 @@ export async function updateAppointmentStatus(id: string, status: string) {
   }
 
   const supabase = supabaseAdmin();
+  const { data: before } = await supabase
+    .from("appointments")
+    .select("status")
+    .eq("id", id)
+    .maybeSingle();
   const { error } = await supabase
     .from("appointments")
     .update({ status, updated_at: new Date().toISOString() })
     .eq("id", id);
 
   if (error) return { error: "Failed to update status." };
+
+  const from = before?.status;
+  if (status === "cancelled" && from !== "cancelled") {
+    after(() => notifyBooking(id, "cancelled_by_salon"));
+  } else if (
+    (status === "accepted" || status === "confirmed") &&
+    (from === "requested" || from === "awaiting_confirmation")
+  ) {
+    after(() => notifyBooking(id, "confirmed"));
+  }
 
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/bookings");

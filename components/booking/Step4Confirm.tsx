@@ -62,9 +62,6 @@ export default function Step4Confirm({
       startTime,
       endTime: adjustedEndTime,
       intakeNotes,
-      depositCents: service.deposit_cents,
-      priceLabel: formatCents(service.price_cents),
-      serviceName: service.name,
       addonServiceIds: chosenAddons,
     };
 
