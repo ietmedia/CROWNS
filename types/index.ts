@@ -1,4 +1,6 @@
-export type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'no_show'
+import type { AppointmentStatus } from '@/lib/appointments'
+export type { AppointmentStatus } from '@/lib/appointments'
+export { APPOINTMENT_STATUSES } from '@/lib/appointments'
 export type PaymentStatus = 'none' | 'deposit_pending' | 'deposit_paid' | 'fully_paid'
 export type ServiceCategory = 'hair' | 'color' | 'nails' | 'skin' | 'other'
 export type StaffRole = 'stylist' | 'colorist' | 'nail_tech' | 'esthetician' | 'other'
@@ -51,6 +53,14 @@ export interface Service {
   deposit_cents: number
   image_urls: string[]
   is_active: boolean
+  online_booking_enabled: boolean
+  requires_approval: boolean
+  buffer_before_minutes: number
+  buffer_after_minutes: number
+  processing_time_minutes: number
+  finishing_time_minutes: number
+  requires_intake: boolean
+  is_addon: boolean
   created_at: string
 }
 

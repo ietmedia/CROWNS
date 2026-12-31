@@ -7,6 +7,7 @@ import {
   searchClients,
   createAdminBooking,
 } from "@/actions/admin";
+import { BOOKING_SOURCES, SOURCE_LABEL } from "@/lib/booking-source";
 
 type FormData = Awaited<ReturnType<typeof getAdminBookingFormData>>;
 type Client = { id: string; full_name: string; email: string; phone: string | null };
@@ -58,6 +59,7 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
 
   // Notes
   const [notes, setNotes] = useState("");
+  const [bookingSource, setBookingSource] = useState("admin");
 
   // Submission
   const [submitting, setSubmitting] = useState(false);
@@ -128,6 +130,7 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
       startTime: selectedSlot.start,
       endTime: selectedSlot.end,
       notes,
+      bookingSource,
     });
 
     setSubmitting(false);
@@ -148,7 +151,7 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
     setGuestName(""); setGuestPhone(""); setGuestEmail("");
     setServiceId(""); setStaffId("");
     setDate(prefillDate ?? ""); setSlots([]); setSelectedSlot(null);
-    setNotes(""); setError(null);
+    setNotes(""); setBookingSource("admin"); setError(null);
   };
 
   if (!open) return null;
@@ -364,6 +367,20 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
               </div>
             )}
 
+            {/* ── Source ── */}
+            <div>
+              <p className="text-xs uppercase tracking-widest text-text-muted mb-3">How was it booked?</p>
+              <select
+                value={bookingSource}
+                onChange={e => setBookingSource(e.target.value)}
+                className="w-full bg-surface-card border border-border-light rounded-xl px-4 py-2.5 text-text-primary text-sm focus:outline-none focus:border-gold"
+              >
+                {BOOKING_SOURCES.filter(s => s !== "online").map(s => (
+                  <option key={s} value={s}>{SOURCE_LABEL[s]}</option>
+                ))}
+              </select>
+            </div>
+
             {/* ── Notes ── */}
             <div>
               <p className="text-xs uppercase tracking-widest text-text-muted mb-3">Notes (optional)</p>
@@ -416,7 +433,7 @@ export default function AdminCreateBookingModal({ open, onClose, prefillDate, pr
                 onClick={handleSubmit}
                 disabled={submitting}
                 className="flex-1 rounded-xl py-3 text-sm font-medium transition-all disabled:opacity-50"
-                style={{ background: "linear-gradient(135deg, #D4A017, #F0C040)", color: "#1A1A2E" }}
+                style={{ background: "var(--color-accent)", color: "var(--color-accent-foreground)" }}
               >
                 {submitting ? "Creating…" : "Create Booking"}
               </button>

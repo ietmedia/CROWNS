@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { getAdminAppointments, getActiveStaff } from "@/actions/admin";
-import StatusBadge from "@/components/admin/StatusBadge";
 import StatusUpdater from "@/components/admin/StatusUpdater";
 import AdminNewBookingButton from "@/components/admin/AdminNewBookingButton";
+import { APPOINTMENT_STATUSES, STATUS_LABEL } from "@/lib/appointments";
+import { sourceIcon, sourceLabel } from "@/lib/booking-source";
 
 function fmt(cents: number) {
   return `$${(cents / 100).toFixed(0)}`;
@@ -28,11 +29,7 @@ function fmtDateTime(iso: string) {
 
 const STATUSES = [
   { value: "all", label: "All Statuses" },
-  { value: "pending", label: "Pending" },
-  { value: "confirmed", label: "Confirmed" },
-  { value: "completed", label: "Completed" },
-  { value: "cancelled", label: "Cancelled" },
-  { value: "no_show", label: "No-Show" },
+  ...APPOINTMENT_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
 ];
 
 export default async function AdminBookingsPage({
@@ -63,6 +60,9 @@ export default async function AdminBookingsPage({
   type Appt = (typeof data)[number] & {
     guest_name: string | null;
     guest_phone: string | null;
+    booking_source: string | null;
+    admin_notes: string | null;
+    intake_notes: string | null;
     clients: { id: string; full_name: string; email: string; phone: string | null } | null;
     staff: { id: string; name: string } | null;
     services: { id: string; name: string; price_cents: number; deposit_cents: number } | null;
@@ -175,7 +175,7 @@ export default async function AdminBookingsPage({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-left">
-                    {["Date / Time", "Client", "Service", "Staff", "Price", "Status"].map((h) => (
+                    {["Date / Time", "Client", "Service", "Staff", "Source", "Price", "Status"].map((h) => (
                       <th
                         key={h}
                         className="px-4 py-3 text-text-muted text-xs uppercase tracking-widest font-normal"
@@ -207,6 +207,14 @@ export default async function AdminBookingsPage({
                         </td>
                         <td className="px-4 py-3 text-text-secondary">
                           {appt.staff?.name ?? "Any"}
+                        </td>
+                        <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
+                          <span title={sourceLabel(appt.booking_source)}>
+                            {sourceIcon(appt.booking_source)} {sourceLabel(appt.booking_source)}
+                          </span>
+                          {(appt.admin_notes || appt.intake_notes) && (
+                            <span className="ml-1" title="Has a note">📝</span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
                           {appt.services ? fmt(appt.services.price_cents) : "—"}

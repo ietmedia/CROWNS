@@ -40,9 +40,9 @@ export default async function AdminClientsPage({
 
   return (
     <div>
-      <h1 className="font-display text-4xl text-text-primary mb-1">Clients</h1>
+      <h1 className="font-display text-4xl text-text-primary mb-1">Customers</h1>
       <p className="text-text-secondary text-sm mb-8">
-        {total} client{total !== 1 ? "s" : ""}
+        {total} customer{total !== 1 ? "s" : ""}
       </p>
 
       {/* Search */}

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { motion } from "framer-motion";
 import { createBooking, createCheckoutSession } from "@/actions/booking";
+import { getServiceAddons } from "@/actions/booking-data";
 import { formatCents, formatDateTime } from "@/lib/utils";
 import type { Service, Staff } from "@/types";
 
@@ -26,9 +27,31 @@ export default function Step4Confirm({
   const [intakeNotes, setIntakeNotes] = useState("");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [addons, setAddons] = useState<Service[]>([]);
+  const [chosenAddons, setChosenAddons] = useState<string[]>([]);
 
-  const requiresDeposit = service.deposit_cents > 0;
+  useEffect(() => {
+    getServiceAddons(service.id).then(setAddons);
+  }, [service.id]);
+
+  const addonList = addons.filter((a) => chosenAddons.includes(a.id));
+  const addonTotalCents = addonList.reduce((s, a) => s + a.price_cents, 0);
+  const addonMinutes = addonList.reduce((s, a) => s + a.duration_minutes, 0);
+  // Add-ons extend the stylist's time, so the appointment must end later.
+  const adjustedEndTime =
+    addonMinutes > 0
+      ? new Date(new Date(endTime).getTime() + addonMinutes * 60_000).toISOString()
+      : endTime;
+
+  // Approval-required services can't take money up front — Ashley confirms first.
+  const requiresDeposit = service.deposit_cents > 0 && !service.requires_approval;
   const staffDisplay = staff ? staff.name : "Any available stylist";
+
+  function toggleAddon(id: string) {
+    setChosenAddons((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
 
   function handleSubmit() {
     setError("");
@@ -36,11 +59,12 @@ export default function Step4Confirm({
       serviceId: service.id,
       staffId: staffIdChoice === "any" ? null : staffIdChoice,
       startTime,
-      endTime,
+      endTime: adjustedEndTime,
       intakeNotes,
       depositCents: service.deposit_cents,
       priceLabel: formatCents(service.price_cents),
       serviceName: service.name,
+      addonServiceIds: chosenAddons,
     };
 
     startTransition(async () => {
@@ -78,8 +102,41 @@ export default function Step4Confirm({
           />
           <Row label="Stylist" value={staffDisplay} />
           <Row label="Date & Time" value={formatDateTime(startTime)} />
+
+          {addons.length > 0 && (
+            <div className="border-t border-border-light pt-4">
+              <p className="text-text-secondary text-sm font-medium mb-2">
+                Add-ons <span className="text-text-muted font-normal">(optional)</span>
+              </p>
+              <div className="space-y-1.5">
+                {addons.map((a) => (
+                  <label
+                    key={a.id}
+                    className="flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-sm text-text-secondary">
+                      <input
+                        type="checkbox"
+                        checked={chosenAddons.includes(a.id)}
+                        onChange={() => toggleAddon(a.id)}
+                        className="accent-gold"
+                      />
+                      {a.name}
+                    </span>
+                    <span className="text-sm text-text-primary">
+                      +{formatCents(a.price_cents)}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="border-t border-border-light pt-4 space-y-2">
             <Row label="Service Price" value={formatCents(service.price_cents)} />
+            {addonTotalCents > 0 && (
+              <Row label="Add-ons" value={`+${formatCents(addonTotalCents)}`} />
+            )}
             {requiresDeposit ? (
               <Row
                 label="Deposit Due Now"
@@ -87,11 +144,24 @@ export default function Step4Confirm({
                 highlight
               />
             ) : (
-              <Row label="Due at Appointment" value={formatCents(service.price_cents)} highlight />
+              <Row
+                label="Due at Appointment"
+                value={formatCents(service.price_cents + addonTotalCents)}
+                highlight
+              />
             )}
             {requiresDeposit && (
               <p className="text-text-muted text-xs">
-                Remaining {formatCents(service.price_cents - service.deposit_cents)} due at your appointment.
+                Remaining{" "}
+                {formatCents(
+                  service.price_cents - service.deposit_cents + addonTotalCents
+                )}{" "}
+                due at your appointment.
+              </p>
+            )}
+            {service.requires_approval && (
+              <p className="text-text-muted text-xs">
+                This service needs the salon’s approval — you’ll get a confirmation once it’s accepted.
               </p>
             )}
           </div>

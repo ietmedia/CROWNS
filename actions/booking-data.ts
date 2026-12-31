@@ -1,17 +1,35 @@
 "use server";
 
 import { supabaseAdmin } from "@/lib/supabase";
+import { computeOpenSlots, type Slot } from "@/lib/availability";
 import type { Service, Staff } from "@/types";
 
-/** Active services for the public booking flow. */
+/**
+ * Services shown on the public booking flow: not archived (`is_active`), enabled
+ * for online booking (`online_booking_enabled`), and not an attach-only add-on.
+ */
 export async function getActiveServices(): Promise<Service[]> {
   const supabase = supabaseAdmin();
   const { data } = await supabase
     .from("services")
     .select("*")
     .eq("is_active", true)
+    .eq("online_booking_enabled", true)
+    .eq("is_addon", false)
     .order("name");
   return (data ?? []) as unknown as Service[];
+}
+
+/** Add-on services offered alongside a given main service (for the confirm step). */
+export async function getServiceAddons(serviceId: string): Promise<Service[]> {
+  const supabase = supabaseAdmin();
+  const { data } = await supabase
+    .from("service_addons")
+    .select("addon:addon_service_id(*)")
+    .eq("service_id", serviceId);
+  return ((data ?? []) as unknown as Array<{ addon: Service | null }>)
+    .map((r) => r.addon)
+    .filter((s): s is Service => Boolean(s && (s as unknown as { is_active: boolean }).is_active));
 }
 
 /** Active staff who can perform a given service. */
@@ -52,33 +70,16 @@ export async function getBookingSettings(): Promise<BookingSettings> {
 }
 
 /**
- * Epoch-ms start times already booked around a given day (optionally for one
- * staff member). Returned as numbers so callers compare instants, never raw
- * timestamp strings — Postgres and `Date.toISOString()` format them differently.
- * The window is widened by a day on each side so bookings near a UTC/local
- * midnight boundary are still caught.
+ * Bookable slots for a service on a given date, for a specific stylist or "any".
+ * Delegates to the shared `computeOpenSlots()` engine so `/book` and the admin
+ * can never disagree about availability. Slots are `{ start, end }` ISO strings,
+ * already filtered for stylist qualification, true time-range overlap, salon
+ * hours, and past times.
  */
-export async function getBookedStarts(
+export async function getOpenSlots(
   date: string,
-  staffIdChoice: string
-): Promise<number[]> {
-  const supabase = supabaseAdmin();
-  const from = new Date(`${date}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 1);
-  const to = new Date(`${date}T00:00:00Z`);
-  to.setUTCDate(to.getUTCDate() + 2);
-
-  let query = supabase
-    .from("appointments")
-    .select("start_time")
-    .in("status", ["pending", "confirmed"])
-    .gte("start_time", from.toISOString())
-    .lt("start_time", to.toISOString());
-
-  if (staffIdChoice !== "any") query = query.eq("staff_id", staffIdChoice);
-
-  const { data } = await query;
-  return ((data ?? []) as Array<{ start_time: string }>).map((a) =>
-    new Date(a.start_time).getTime()
-  );
+  staffIdChoice: string,
+  serviceId: string
+): Promise<Slot[]> {
+  return computeOpenSlots({ date, staffIdChoice, serviceId });
 }

@@ -25,6 +25,40 @@ export type CurrentUser = {
   phone: string | null;
 };
 
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "")
+  .split(",")
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+/**
+ * True when the signed-in user is an admin — either their email is in the
+ * `ADMIN_EMAILS` allowlist or their Clerk `publicMetadata.role` is "admin".
+ * The single source of truth for the admin gate and the "Admin" nav link.
+ */
+export async function getIsAdmin(): Promise<boolean> {
+  const { userId } = await auth();
+  if (!userId) return false;
+  try {
+    const user = await currentUser();
+    const role = (user?.publicMetadata as { role?: string } | undefined)?.role;
+    if (role === "admin") return true;
+    const emails = (user?.emailAddresses ?? [])
+      .map((e) => e.emailAddress?.toLowerCase())
+      .filter((e): e is string => Boolean(e));
+    return emails.some((e) => ADMIN_EMAILS.includes(e));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Guard for admin-only server actions. Server actions can be called directly
+ * over HTTP, so the check in the admin layout does not protect them.
+ */
+export async function requireAdmin(): Promise<void> {
+  if (!(await getIsAdmin())) throw new Error("Not allowed.");
+}
+
 /** Returns the signed-in Clerk user mapped to app fields, or null. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const { userId } = await auth();

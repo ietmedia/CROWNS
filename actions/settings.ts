@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const SETTINGS_ID = "00000000-0000-0000-0000-000000000001";
@@ -21,6 +22,7 @@ export type SalonSettings = {
 };
 
 export async function getSettings(): Promise<{ data: SalonSettings | null; error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data, error } = await supabase
     .from("settings")
@@ -46,6 +48,7 @@ export async function updateSettings(input: {
   reminder_hours_before: number;
   google_calendar_id: string;
 }) {
+  await requireAdmin();
   if (!input.salon_name.trim()) return { error: "Salon name is required." };
 
   const supabase = supabaseAdmin();

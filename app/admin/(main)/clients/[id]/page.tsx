@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getClientProfile } from "@/actions/admin";
 import StatusBadge from "@/components/admin/StatusBadge";
 import AdminNotesEditor from "@/components/admin/AdminNotesEditor";
+import { sourceIcon, sourceLabel } from "@/lib/booking-source";
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", {
@@ -62,7 +63,7 @@ export default async function ClientProfilePage({
         href="/admin/clients"
         className="text-text-muted text-sm hover:text-text-secondary transition-colors mb-6 inline-block"
       >
-        ← Back to Clients
+        ← Back to Customers
       </Link>
 
       {/* Header */}
@@ -214,7 +215,7 @@ export default async function ClientProfilePage({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left">
-                {["Date & Time", "Service", "Staff", "Price", "Status"].map((h) => (
+                {["Date & Time", "Service", "Staff", "Source", "Price", "Status"].map((h) => (
                   <th
                     key={h}
                     className="px-4 py-3 text-text-muted text-xs uppercase tracking-widest font-normal"
@@ -235,6 +236,9 @@ export default async function ClientProfilePage({
                   </td>
                   <td className="px-4 py-3 text-text-secondary">
                     {appt.staff?.name ?? "Any"}
+                  </td>
+                  <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
+                    {sourceIcon(appt.booking_source)} {sourceLabel(appt.booking_source)}
                   </td>
                   <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
                     {appt.services ? fmt(appt.services.price_cents) : "—"}

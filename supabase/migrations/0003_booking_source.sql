@@ -1,0 +1,11 @@
+-- Vagaro parity — Phase 4: booking-source tracking + appointment markers.
+--
+-- No schema change: `appointments.booking_source` (text, default 'online') was
+-- added in migration 0001. This file records the accepted value set for the
+-- Phase 4 code (admin source picker, source chips, calendar/table markers):
+--
+--   online | admin | walk_in | phone | instagram | google | facebook
+--   | yelp | marketplace
+--
+-- Kept as a no-op so the migration sequence is contiguous.
+select 1;

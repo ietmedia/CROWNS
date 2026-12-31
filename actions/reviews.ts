@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser } from "@/lib/current-user";
+import { getCurrentUser, getIsAdmin } from "@/lib/current-user";
 
 export async function submitReview({
   appointmentId,
@@ -54,5 +54,21 @@ export async function submitReview({
   }
 
   revalidatePath("/my-appointments");
+  return { success: true };
+}
+
+export async function setReviewVisibility(
+  id: string,
+  source: "app" | "vagaro",
+  isPublic: boolean
+) {
+  if (!(await getIsAdmin())) return { error: "Not allowed." };
+  const { error } = await supabaseAdmin()
+    .from(source === "vagaro" ? "imported_reviews" : "reviews")
+    .update({ is_public: isPublic })
+    .eq("id", id);
+  if (error) return { error: "Couldn't update this review. Please try again." };
+  revalidatePath("/");
+  revalidatePath("/admin/reviews");
   return { success: true };
 }

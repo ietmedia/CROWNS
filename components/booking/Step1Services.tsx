@@ -6,7 +6,7 @@ import { getActiveServices } from "@/actions/booking-data";
 import { formatCents } from "@/lib/utils";
 import type { Service, ServiceCategory } from "@/types";
 
-const CATEGORY_LABELS: Record<ServiceCategory | "all", string> = {
+const CATEGORY_LABELS: Partial<Record<string, string>> = {
   all: "All Services",
   hair: "Natural Hair",
   color: "Color",
@@ -70,7 +70,7 @@ export default function Step1Services({ onSelect }: Props) {
                   : "border border-border-light text-text-secondary hover:border-border-gold hover:text-gold"
               }`}
             >
-              {CATEGORY_LABELS[cat]}
+              {CATEGORY_LABELS[cat] ?? cat}
             </button>
           ))}
         </div>

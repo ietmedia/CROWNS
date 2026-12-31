@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser } from "@/lib/current-user";
+import { getCurrentUser, requireAdmin } from "@/lib/current-user";
 
 export type CampaignRow = {
   id: string;
@@ -19,6 +19,7 @@ export type CampaignRow = {
 };
 
 export async function getCampaigns(): Promise<{ data: CampaignRow[]; error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data, error } = await supabase
     .from("campaigns")
@@ -34,6 +35,7 @@ export async function createCampaign(input: {
   segment: string;
   channel: string;
 }): Promise<{ data: CampaignRow | null; error: string | null }> {
+  await requireAdmin();
   if (!input.name.trim()) return { data: null, error: "Campaign name is required." };
   if (!input.subject.trim()) return { data: null, error: "Subject is required." };
   if (!input.body_template.trim()) return { data: null, error: "Message body is required." };
@@ -66,6 +68,7 @@ export async function updateCampaignStatus(
   id: string,
   status: "draft" | "approved"
 ): Promise<{ error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("campaigns")
@@ -77,6 +80,7 @@ export async function updateCampaignStatus(
 }
 
 export async function deleteCampaign(id: string): Promise<{ error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("campaigns")

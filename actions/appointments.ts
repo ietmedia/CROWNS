@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/current-user";
+import { isUpcomingClientFacing } from "@/lib/appointments";
 
 export async function getMyAppointments() {
   const supabase = supabaseAdmin();
@@ -44,7 +45,7 @@ export async function cancelAppointment(id: string, reason: string) {
   }
 
   const status = (appt as { status: string }).status;
-  if (!["pending", "confirmed"].includes(status)) {
+  if (!isUpcomingClientFacing(status)) {
     return { error: "This appointment cannot be cancelled." };
   }
 

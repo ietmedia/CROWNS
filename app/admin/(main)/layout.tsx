@@ -1,16 +1,13 @@
 export const dynamic = "force-dynamic";
 
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
+import { Figtree } from "next/font/google";
 import { redirect } from "next/navigation";
-import AdminSidebar from "@/components/layout/AdminSidebar";
+import { getIsAdmin } from "@/lib/current-user";
+import AdminTopNav from "@/components/layout/AdminTopNav";
 
-// Admins are identified by an env allowlist of email addresses. A
-// `publicMetadata.role === "admin"` value set in the Clerk Dashboard is also
-// honoured, so either mechanism grants access.
-const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
+// Close match for the typeface Ashley is used to in Vagaro.
+const figtree = Figtree({ subsets: ["latin"], variable: "--font-admin", display: "swap" });
 
 export default async function AdminMainLayout({
   children,
@@ -23,32 +20,18 @@ export default async function AdminMainLayout({
     redirect("/admin/login");
   }
 
-  let isAdmin = false;
-  try {
-    const user = await currentUser();
-    const emails = (user?.emailAddresses ?? [])
-      .map((entry) => entry.emailAddress?.toLowerCase())
-      .filter((email): email is string => Boolean(email));
-    const hasAdminRole =
-      (user?.publicMetadata as { role?: string } | undefined)?.role === "admin";
-
-    isAdmin = hasAdminRole || emails.some((email) => ADMIN_EMAILS.includes(email));
-  } catch {
-    // A transient Clerk Backend API failure should not 500 the admin area —
-    // fall through to the not-authorized redirect below.
-    isAdmin = false;
-  }
-
-  if (!isAdmin) {
+  if (!(await getIsAdmin())) {
     // Redirect to the site root, not /admin/login: the login page bounces any
     // active Clerk session straight back here, which would loop.
     redirect("/");
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <AdminSidebar />
-      <main className="flex-1 p-8 overflow-auto">{children}</main>
+    <div className={`${figtree.variable} admin-light flex flex-col min-h-screen`}>
+      <AdminTopNav />
+      <main className="flex-1 mx-2 mb-2 p-4 sm:p-6 rounded-2xl bg-surface text-text-primary min-w-0">
+        {children}
+      </main>
     </div>
   );
 }

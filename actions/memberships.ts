@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser, syncClient } from "@/lib/current-user";
+import { getCurrentUser, syncClient, requireAdmin } from "@/lib/current-user";
 
 export type Membership = {
   id: string;
@@ -48,6 +48,7 @@ export async function createMembership(input: {
   features: string[];
   stripe_price_id: string;
 }) {
+  await requireAdmin();
   if (!input.name.trim()) return { error: "Name is required." };
   if (!input.slug.trim()) return { error: "Slug is required." };
   const supabase = supabaseAdmin();
@@ -75,6 +76,7 @@ export async function updateMembership(id: string, input: {
   features: string[];
   stripe_price_id: string;
 }) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase.from("memberships").update({
     name: input.name.trim(),
@@ -90,6 +92,7 @@ export async function updateMembership(id: string, input: {
 }
 
 export async function toggleMembershipActive(id: string, is_active: boolean) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("memberships")
@@ -101,6 +104,7 @@ export async function toggleMembershipActive(id: string, is_active: boolean) {
 }
 
 export async function getAdminClientMemberships() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data, error } = await supabase
     .from("client_memberships")
@@ -120,6 +124,7 @@ export async function getAdminClientMemberships() {
 }
 
 export async function cancelClientMembership(id: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("client_memberships")

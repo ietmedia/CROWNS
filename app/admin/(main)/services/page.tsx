@@ -1,8 +1,12 @@
 import { getServices } from "@/actions/services";
+import { getActiveStaff } from "@/actions/admin";
 import ServicesManager from "@/components/admin/ServicesManager";
 
 export default async function ServicesPage() {
-  const { data: services } = await getServices();
+  const [{ data: services }, staff] = await Promise.all([
+    getServices(),
+    getActiveStaff(),
+  ]);
 
   return (
     <div className="max-w-5xl">
@@ -13,7 +17,10 @@ export default async function ServicesPage() {
         </div>
       </div>
 
-      <ServicesManager initialServices={services} />
+      <ServicesManager
+        initialServices={services}
+        staff={staff as { id: string; name: string }[]}
+      />
     </div>
   );
 }

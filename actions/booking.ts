@@ -6,6 +6,7 @@ import { stripe } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, syncClient } from "@/lib/current-user";
 import { sendBookingConfirmation, sendAdminBookingAlert } from "@/lib/email";
+import { DEFAULT_STATUS } from "@/lib/appointments";
 
 interface BookingInput {
   serviceId: string;
@@ -16,6 +17,21 @@ interface BookingInput {
   depositCents: number;
   priceLabel: string;
   serviceName: string;
+  addonServiceIds?: string[];
+}
+
+/** Insert the chosen add-ons for an appointment. Best-effort; never blocks a booking. */
+async function attachAddons(
+  supabase: ReturnType<typeof supabaseAdmin>,
+  appointmentId: string,
+  addonServiceIds: string[] | undefined
+) {
+  const ids = [...new Set((addonServiceIds ?? []).filter(Boolean))];
+  if (ids.length === 0) return;
+  const { error } = await supabase
+    .from("appointment_addons")
+    .insert(ids.map((service_id) => ({ appointment_id: appointmentId, service_id })));
+  if (error) console.error("[attachAddons]", error.message);
 }
 
 export async function createBooking(input: BookingInput) {
@@ -34,8 +50,9 @@ export async function createBooking(input: BookingInput) {
       start_time: input.startTime,
       end_time: input.endTime,
       intake_notes: input.intakeNotes || null,
-      status: "pending",
+      status: DEFAULT_STATUS,
       payment_status: "none",
+      booking_source: "online",
     }])
     .select("id")
     .single();
@@ -43,6 +60,8 @@ export async function createBooking(input: BookingInput) {
   if (error || !apptData) {
     return { error: "Failed to create booking. Please try again." };
   }
+
+  await attachAddons(supabase, apptData.id, input.addonServiceIds);
 
   // Send confirmation email (fire-and-forget — don't block redirect)
   const { data: clientRow } = await supabase
@@ -104,8 +123,9 @@ export async function createCheckoutSession(input: BookingInput) {
         start_time: input.startTime,
         end_time: input.endTime,
         intake_notes: input.intakeNotes || null,
-        status: "pending",
+        status: DEFAULT_STATUS,
         payment_status: "none",
+        booking_source: "online",
       },
     ])
     .select("id")
@@ -114,6 +134,8 @@ export async function createCheckoutSession(input: BookingInput) {
   if (apptError || !apptData) {
     return { error: "Failed to reserve appointment slot. Please try again." };
   }
+
+  await attachAddons(supabase, apptData.id, input.addonServiceIds);
 
   let session;
   try {

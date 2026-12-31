@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type ShopProduct = {
@@ -17,6 +18,7 @@ export type ShopProduct = {
 };
 
 export async function getShopProducts(adminView = false) {
+  if (adminView) await requireAdmin();
   const supabase = supabaseAdmin();
   let query = supabase
     .from("shop_products")
@@ -38,6 +40,7 @@ export async function createShopProduct(input: {
   stripe_price_id: string;
   inventory: number;
 }) {
+  await requireAdmin();
   if (!input.name.trim()) return { error: "Name is required." };
   const supabase = supabaseAdmin();
   const { error } = await supabase.from("shop_products").insert([
@@ -64,6 +67,7 @@ export async function updateShopProduct(id: string, input: {
   stripe_price_id: string;
   inventory: number;
 }) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase.from("shop_products").update({
     name: input.name.trim(),
@@ -80,6 +84,7 @@ export async function updateShopProduct(id: string, input: {
 }
 
 export async function toggleShopProductActive(id: string, is_active: boolean) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("shop_products")

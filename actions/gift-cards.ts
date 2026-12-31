@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser, syncClient } from "@/lib/current-user";
+import { getCurrentUser, syncClient, requireAdmin } from "@/lib/current-user";
 
 export type GiftCard = {
   id: string;
@@ -78,6 +78,7 @@ export async function getMyGiftCards() {
 // ─── Admin ────────────────────────────────────────────────────────────────────
 
 export async function getAllGiftCards(filters: { search?: string } = {}) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   let query = supabase
     .from("gift_cards")
@@ -102,6 +103,7 @@ export async function adminCreateGiftCard(input: {
   recipient_email: string;
   message: string;
 }) {
+  await requireAdmin();
   if (input.amount_cents < 100) return { error: "Amount must be at least $1." };
   const supabase = supabaseAdmin();
   const code = generateCode();
@@ -124,6 +126,7 @@ export async function adminCreateGiftCard(input: {
 }
 
 export async function adjustGiftCardBalance(id: string, newBalance: number) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("gift_cards")

@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
+import { averageRating, getAllReviews } from "@/lib/reviews";
 import { stripe } from "@/lib/stripe";
-import { generateSlots } from "@/lib/utils";
+import { computeOpenSlots, isRangeAvailable, type Slot } from "@/lib/availability";
+import { countsAsRevenue, UPDATABLE_STATUSES } from "@/lib/appointments";
 
 /**
  * Strips characters that are significant in PostgREST's `.or()` / filter grammar
@@ -17,6 +20,7 @@ function likeTerm(raw: string): string {
 // ─── Admin Create Booking (walk-in or existing client) ───────────────────────
 
 export async function getAdminBookingFormData() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const [servicesResult, staffResult, settingsResult] = await Promise.all([
     supabase
@@ -38,43 +42,26 @@ export async function getAdminBookingFormData() {
   };
 }
 
-export async function getAdminAvailableSlots(date: string, serviceId: string, staffId: string | null) {
-  const supabase = supabaseAdmin();
-
-  const [serviceResult, settingsResult] = await Promise.all([
-    supabase.from("services").select("duration_minutes").eq("id", serviceId).single(),
-    supabase.from("settings").select("open_time, close_time, slot_interval_minutes").limit(1).single(),
-  ]);
-
-  let bookedQuery = supabase
-    .from("appointments")
-    .select("start_time, end_time")
-    .gte("start_time", `${date}T00:00:00.000Z`)
-    .lte("start_time", `${date}T23:59:59.999Z`)
-    .neq("status", "cancelled");
-  if (staffId) bookedQuery = bookedQuery.eq("staff_id", staffId);
-  const { data: bookedData } = await bookedQuery;
-
-  const service = serviceResult.data as { duration_minutes: number } | null;
-  const settings = settingsResult.data as { open_time: string; close_time: string; slot_interval_minutes: number } | null;
-  const booked = (bookedData ?? []) as { start_time: string; end_time: string }[];
-
-  if (!service || !settings) return [];
-
-  const allSlots = generateSlots(date, settings.open_time, settings.close_time, settings.slot_interval_minutes, service.duration_minutes);
-
-  return allSlots.filter(slot => {
-    const start = new Date(slot.start).getTime();
-    const end = new Date(slot.end).getTime();
-    return !booked.some(b => {
-      const bs = new Date(b.start_time).getTime();
-      const be = new Date(b.end_time).getTime();
-      return start < be && end > bs;
-    });
+/**
+ * Bookable slots for the admin "+ New booking" flow. Same engine as the public
+ * site (`computeOpenSlots`) so the two never disagree. `staffId === null` means
+ * "any qualified stylist".
+ */
+export async function getAdminAvailableSlots(
+  date: string,
+  serviceId: string,
+  staffId: string | null
+): Promise<Slot[]> {
+  await requireAdmin();
+  return computeOpenSlots({
+    date,
+    staffIdChoice: staffId ?? "any",
+    serviceId,
   });
 }
 
 export async function searchClients(query: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const s = likeTerm(query);
   const { data } = await supabase
@@ -96,7 +83,9 @@ export async function createAdminBooking(input: {
   startTime: string;
   endTime: string;
   notes?: string;
+  bookingSource?: string;
 }) {
+  await requireAdmin();
   if (!input.clientId && !input.guestName?.trim()) {
     return { error: "Client or guest name is required." };
   }
@@ -114,6 +103,7 @@ export async function createAdminBooking(input: {
     intake_notes: input.notes?.trim() ?? null,
     status: "confirmed",
     payment_status: "none",
+    booking_source: input.bookingSource || "admin",
   }]);
 
   if (error) return { error: `Failed to create booking: ${error.message}` };
@@ -127,6 +117,7 @@ export async function createAdminBooking(input: {
 // ─── Stats for Dashboard ─────────────────────────────────────────────────────
 
 export async function getAdminStats() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -148,7 +139,7 @@ export async function getAdminStats() {
     supabase
       .from("clients")
       .select("id", { count: "exact", head: true }),
-    supabase.from("reviews").select("rating"),
+    getAllReviews(),
   ]);
 
   const todayAppointments = (apptResult.data ?? []) as unknown as Array<{
@@ -171,52 +162,207 @@ export async function getAdminStats() {
   }>;
 
   const todayRevenueCents = todayAppointments
-    .filter((a) => ["confirmed", "completed"].includes(a.status))
+    .filter((a) => countsAsRevenue(a.status))
     .reduce((sum, a) => {
       if (a.payment_status === "fully_paid") return sum + (a.services?.price_cents ?? 0);
       if (a.payment_status === "deposit_paid") return sum + (a.services?.deposit_cents ?? 0);
       return sum;
     }, 0);
 
-  const ratings = (reviewResult.data ?? []) as { rating: number }[];
-  const avgRating =
-    ratings.length > 0
-      ? ratings.reduce((s, r) => s + r.rating, 0) / ratings.length
-      : 0;
-
   return {
     todayCount: todayAppointments.length,
     todayRevenueCents,
     totalClients: clientResult.count ?? 0,
-    avgRating: Math.round(avgRating * 10) / 10,
+    avgRating: averageRating(reviewResult),
     todayAppointments,
   };
 }
 
-// ─── Appointments for a calendar week ────────────────────────────────────────
+// ─── Appointments for the calendar (any range, optional staff filter) ─────────
 
-export async function getWeekAppointments(weekStart: string) {
+export type CalendarAppointment = {
+  id: string;
+  status: string;
+  start_time: string;
+  end_time: string;
+  booking_source: string | null;
+  admin_notes: string | null;
+  intake_notes: string | null;
+  payment_status: string;
+  guest_name: string | null;
+  guest_phone: string | null;
+  guest_email: string | null;
+  clients: { id: string; full_name: string; phone: string | null } | null;
+  staff: { id: string; name: string; avatar_url: string | null } | null;
+  services: {
+    id: string;
+    name: string;
+    duration_minutes: number;
+    price_cents: number;
+  } | null;
+  reviews: { id: string }[] | null;
+  intake_forms: { id: string; signed_at: string | null }[] | null;
+};
+
+/**
+ * Appointments whose start falls in [rangeStartISO, rangeEndISO). Cancelled ones
+ * are included (the calendar greys them) — filter client-side if unwanted.
+ */
+export async function getCalendarAppointments(
+  rangeStartISO: string,
+  rangeEndISO: string,
+  staffId?: string
+): Promise<{ data: CalendarAppointment[]; error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
-  const start = new Date(weekStart);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  end.setHours(23, 59, 59, 999);
-
-  const { data, error } = await supabase
+  let query = supabase
     .from("appointments")
     .select(`
-      id, status, start_time, end_time, guest_name,
-      clients(id, full_name),
-      staff(id, name),
-      services(id, name, duration_minutes)
+      id, status, start_time, end_time, booking_source,
+      admin_notes, intake_notes, payment_status,
+      guest_name, guest_phone, guest_email,
+      clients(id, full_name, phone),
+      staff(id, name, avatar_url),
+      services(id, name, duration_minutes, price_cents),
+      reviews(id),
+      intake_forms(id, signed_at)
     `)
-    .gte("start_time", start.toISOString())
-    .lte("start_time", end.toISOString())
-    .neq("status", "cancelled")
+    .gte("start_time", rangeStartISO)
+    .lt("start_time", rangeEndISO)
     .order("start_time");
 
-  return { data: data ?? [], error: error?.message ?? null };
+  if (staffId) query = query.eq("staff_id", staffId);
+
+  const { data, error } = await query;
+  return {
+    data: (data ?? []) as unknown as CalendarAppointment[],
+    error: error?.message ?? null,
+  };
+}
+
+/** Update the internal (admin-only) note on an appointment. */
+export async function updateAppointmentAdminNotes(id: string, notes: string) {
+  await requireAdmin();
+  const supabase = supabaseAdmin();
+  const { error } = await supabase
+    .from("appointments")
+    .update({ admin_notes: notes.trim() || null, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) return { error: "Failed to save note." };
+  revalidatePath("/admin/calendar");
+  revalidatePath("/admin/bookings");
+  return { success: true };
+}
+
+// ─── Blocked time / personal tasks ──────────────────────────────────────────
+
+export type BlockedTimeRow = {
+  id: string;
+  staff_id: string | null;
+  start_time: string;
+  end_time: string;
+  reason: string | null;
+};
+
+/** Blocked-time entries overlapping [rangeStartISO, rangeEndISO). */
+export async function getBlockedTime(
+  rangeStartISO: string,
+  rangeEndISO: string,
+  staffId?: string
+): Promise<BlockedTimeRow[]> {
+  await requireAdmin();
+  const supabase = supabaseAdmin();
+  let q = supabase
+    .from("blocked_time")
+    .select("id, staff_id, start_time, end_time, reason")
+    .lt("start_time", rangeEndISO)
+    .gt("end_time", rangeStartISO)
+    .order("start_time");
+  if (staffId) q = q.or(`staff_id.eq.${staffId},staff_id.is.null`);
+  const { data } = await q;
+  return (data ?? []) as BlockedTimeRow[];
+}
+
+export async function createBlockedTime(input: {
+  staffId: string | null;
+  startTime: string;
+  endTime: string;
+  reason?: string;
+}) {
+  await requireAdmin();
+  if (new Date(input.endTime) <= new Date(input.startTime)) {
+    return { error: "End must be after start." };
+  }
+  const supabase = supabaseAdmin();
+  const { error } = await supabase.from("blocked_time").insert([
+    {
+      staff_id: input.staffId,
+      start_time: input.startTime,
+      end_time: input.endTime,
+      reason: input.reason?.trim() || null,
+    },
+  ]);
+  if (error) return { error: `Failed to block time: ${error.message}` };
+  revalidatePath("/admin/calendar");
+  return { success: true };
+}
+
+export async function deleteBlockedTime(id: string) {
+  await requireAdmin();
+  const supabase = supabaseAdmin();
+  const { error } = await supabase.from("blocked_time").delete().eq("id", id);
+  if (error) return { error: "Failed to remove block." };
+  revalidatePath("/admin/calendar");
+  return { success: true };
+}
+
+/**
+ * Move an appointment to a new time (and optionally stylist). Re-checks the slot
+ * against the shared availability engine so the calendar can't create a clash.
+ */
+export async function rescheduleAppointment(input: {
+  id: string;
+  startTime: string;
+  endTime: string;
+  staffId?: string | null;
+}) {
+  await requireAdmin();
+  const supabase = supabaseAdmin();
+
+  const { data: appt } = await supabase
+    .from("appointments")
+    .select("id, service_id, staff_id")
+    .eq("id", input.id)
+    .maybeSingle();
+  if (!appt) return { error: "Appointment not found." };
+
+  const row = appt as { service_id: string; staff_id: string | null };
+  const targetStaff =
+    input.staffId !== undefined ? input.staffId : row.staff_id;
+
+  const ok = await isRangeAvailable({
+    start: input.startTime,
+    staffIdChoice: targetStaff ?? "any",
+    serviceId: row.service_id,
+    ignoreAppointmentId: input.id,
+  });
+  if (!ok) return { error: "That time isn't free for this stylist." };
+
+  const { error } = await supabase
+    .from("appointments")
+    .update({
+      start_time: input.startTime,
+      end_time: input.endTime,
+      staff_id: targetStaff,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.id);
+  if (error) return { error: "Failed to reschedule." };
+
+  revalidatePath("/admin/calendar");
+  revalidatePath("/admin/bookings");
+  revalidatePath("/admin/dashboard");
+  return { success: true };
 }
 
 // ─── All appointments (bookings table with filters) ───────────────────────────
@@ -228,6 +374,7 @@ export async function getAdminAppointments(filters: {
   date_to?: string;
   page?: number;
 }) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const page = Math.max(1, filters.page ?? 1);
   const limit = 20;
@@ -238,7 +385,7 @@ export async function getAdminAppointments(filters: {
     .select(
       `
       id, status, payment_status, start_time, end_time, created_at,
-      guest_name, guest_phone,
+      guest_name, guest_phone, booking_source, admin_notes, intake_notes,
       clients(id, full_name, email, phone),
       staff(id, name),
       services(id, name, price_cents, deposit_cents)
@@ -276,19 +423,26 @@ export async function getAdminAppointments(filters: {
 // ─── Get staff list (for filter dropdown) ────────────────────────────────────
 
 export async function getActiveStaff() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data } = await supabase
     .from("staff")
-    .select("id, name")
+    .select("id, name, avatar_url, working_hours")
     .eq("is_active", true)
     .order("name");
-  return data ?? [];
+  return (data ?? []) as {
+    id: string;
+    name: string;
+    avatar_url: string | null;
+    working_hours: Record<string, [string, string][]>;
+  }[];
 }
 
 // ─── Update appointment status (inline, no-show excluded — use chargeNoShow) ─
 
 export async function updateAppointmentStatus(id: string, status: string) {
-  if (!["pending", "confirmed", "completed", "cancelled"].includes(status)) {
+  await requireAdmin();
+  if (!(UPDATABLE_STATUSES as string[]).includes(status)) {
     return { error: "Invalid status." };
   }
 
@@ -312,6 +466,7 @@ export async function getClients(filters: {
   search?: string;
   page?: number;
 }) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const page = Math.max(1, filters.page ?? 1);
   const limit = 20;
@@ -348,6 +503,7 @@ export async function getClients(filters: {
 // ─── Feature 16: Client Profile ───────────────────────────────────────────────
 
 export async function getClientProfile(id: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
 
   const [clientResult, apptResult, reviewResult, intakeResult] = await Promise.all([
@@ -363,7 +519,7 @@ export async function getClientProfile(id: string) {
     supabase
       .from("appointments")
       .select(`
-        id, status, start_time, payment_status,
+        id, status, start_time, payment_status, booking_source,
         services(id, name, price_cents),
         staff(id, name)
       `)
@@ -411,6 +567,7 @@ export async function getClientProfile(id: string) {
       status: string;
       start_time: string;
       payment_status: string;
+      booking_source: string | null;
       services: { id: string; name: string; price_cents: number } | null;
       staff: { id: string; name: string } | null;
     }>,
@@ -441,6 +598,7 @@ export async function getClientProfile(id: string) {
 }
 
 export async function updateClientAdminNotes(id: string, notes: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("clients")
@@ -455,6 +613,7 @@ export async function updateClientAdminNotes(id: string, notes: string) {
 // ─── Feature 14: No-Show Protection ──────────────────────────────────────────
 
 export async function chargeNoShow(appointmentId: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
 
   // 1. Fetch appointment + client + settings

@@ -5,25 +5,20 @@ import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { getMyAppointments, cancelAppointment } from "@/actions/appointments";
 import { formatCents, formatDateTime } from "@/lib/utils";
+import {
+  STATUS_COLOR,
+  statusLabel,
+  isAppointmentStatus,
+  isUpcomingClientFacing,
+} from "@/lib/appointments";
 import ReviewForm from "./ReviewForm";
 
 type Tab = "upcoming" | "past";
 
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-gold/15 text-gold",
-  confirmed: "bg-success/15 text-success",
-  completed: "bg-teal/15 text-teal",
-  cancelled: "bg-error/15 text-error",
-  no_show: "bg-white/10 text-text-muted",
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Pending",
-  confirmed: "Confirmed",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  no_show: "No Show",
-};
+const chipFor = (status: string) =>
+  isAppointmentStatus(status)
+    ? STATUS_COLOR[status].chip
+    : "bg-white/10 text-text-muted border-white/10";
 
 interface ServiceRow {
   id: string;
@@ -75,7 +70,7 @@ function getIntakeForm(a: Appointment): IntakeFormStatus | null {
 }
 
 function needsIntake(appt: Appointment): boolean {
-  if (!["pending", "confirmed"].includes(appt.status)) return false;
+  if (!isUpcomingClientFacing(appt.status)) return false;
   if (new Date(appt.start_time) <= new Date()) return false;
   const form = getIntakeForm(appt);
   return !form || !form.signed_at;
@@ -194,7 +189,7 @@ export default function AppointmentsList() {
             {visible.map((appt) => {
               const canCancel =
                 tab === "upcoming" &&
-                ["pending", "confirmed"].includes(appt.status) &&
+                isUpcomingClientFacing(appt.status) &&
                 !isPending;
 
               return (
@@ -211,11 +206,9 @@ export default function AppointmentsList() {
                                 {svc?.name ?? "Appointment"}
                               </h3>
                               <span
-                                className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                                  STATUS_STYLES[appt.status] ?? "bg-white/10 text-text-muted"
-                                }`}
+                                className={`text-xs font-medium px-2.5 py-1 rounded-full border ${chipFor(appt.status)}`}
                               >
-                                {STATUS_LABELS[appt.status] ?? appt.status}
+                                {statusLabel(appt.status)}
                               </span>
                             </div>
                             <p className="text-text-secondary text-sm">
@@ -272,7 +265,7 @@ export default function AppointmentsList() {
                   )}
 
                   {/* Intake form complete confirmation */}
-                  {!needsIntake(appt) && ["pending", "confirmed"].includes(appt.status) && new Date(appt.start_time) > new Date() && getIntakeForm(appt)?.signed_at && (
+                  {!needsIntake(appt) && isUpcomingClientFacing(appt.status) && new Date(appt.start_time) > new Date() && getIntakeForm(appt)?.signed_at && (
                     <div className="mt-4 pt-4 border-t border-border-light">
                       <p className="text-success text-xs">✓ Intake form submitted</p>
                     </div>

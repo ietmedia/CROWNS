@@ -135,3 +135,57 @@
   background: rgba(212, 160, 23, 0.25);
   color: var(--color-text-primary);
 }
+
+/* ── Admin: light theme laid out like the salon software Ashley is used to ──
+   Every admin component reads the tokens above, so re-pointing them here
+   restyles the whole admin area without touching the public site. */
+.admin-light {
+  color-scheme: light;
+  --font-sans: var(--font-admin);
+  font-family: var(--font-admin);
+  background: linear-gradient(90deg, #9A6AA0 0%, #7D85AC 50%, #55B7BC 100%);
+
+  --color-background:       #F7F7F7;
+  --color-surface:          #FFFFFF;
+  --color-surface-card:     #FFFFFF;
+  --color-surface-elevated: #F4F1F5;
+  --color-border:           #E2E2E2;
+  --color-border-light:     #CFCFCF;
+  --color-border-gold:      #9A6AA0;
+  --color-text-primary:     #2F2F33;
+  --color-text-secondary:   #4B4B52;
+  --color-text-muted:       #6B6B74;
+  --color-text-dark:        #2F2F33;
+  --color-gold:             #85558C;
+  --color-gold-light:       #73467A;
+  --color-gold-pale:        #F1E8F3;
+  --color-accent:           #8F5F96;
+  --color-accent-foreground:#FFFFFF;
+  --color-success:          #2E7D32;
+  --color-warning:          #9A5B00;
+  --color-error:            #C62828;
+  --color-info:             #0B7285;
+
+  /* Tints written for a dark page (text-white/50, text-rose-200 …) */
+  --color-white:       #33333A;
+  --color-purple-200:  #5B3A86;
+  --color-sky-200:     #1F5E93;
+  --color-amber-200:   #7A5800;
+  --color-rose-200:    #9B2F3A;
+  --color-green-200:   #1F6B33;
+  --color-emerald-200: #14553A;
+  --color-red-300:     #B3261E;
+}
+.admin-light .glass {
+  background: #FFFFFF;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--color-border);
+}
+.admin-light .font-display { font-family: var(--font-sans); letter-spacing: 0; }
+.admin-light h1.font-display { font-size: 1.625rem; line-height: 2rem; font-weight: 500; }
+.admin-light .text-gradient-gold {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--color-text-primary);
+}

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type ProductRow = {
@@ -21,6 +22,7 @@ export type ProductRow = {
 };
 
 export async function getProducts(filters: { category?: string; low_stock?: boolean } = {}) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   let query = supabase
     .from("products")
@@ -55,6 +57,7 @@ export async function createProduct(input: {
   supplier_name: string;
   supplier_contact: string;
 }) {
+  await requireAdmin();
   if (!input.name.trim()) return { error: "Name is required." };
   const supabase = supabaseAdmin();
   const { error } = await supabase.from("products").insert([
@@ -91,6 +94,7 @@ export async function updateProduct(
     supplier_contact: string;
   }
 ) {
+  await requireAdmin();
   if (!input.name.trim()) return { error: "Name is required." };
   const supabase = supabaseAdmin();
   const { error } = await supabase
@@ -115,6 +119,7 @@ export async function updateProduct(
 }
 
 export async function adjustStock(id: string, delta: number) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data } = await supabase
     .from("products")
@@ -134,6 +139,7 @@ export async function adjustStock(id: string, delta: number) {
 }
 
 export async function toggleProductActive(id: string, is_active: boolean) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("products")

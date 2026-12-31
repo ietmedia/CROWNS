@@ -16,7 +16,7 @@ export default function AdminNewBookingButton({ prefillDate, prefillTime }: Prop
       <button
         onClick={() => setOpen(true)}
         className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium transition-all hover:scale-105"
-        style={{ background: "linear-gradient(135deg, #D4A017, #F0C040)", color: "#1A1A2E" }}
+        style={{ background: "var(--color-accent)", color: "var(--color-accent-foreground)" }}
       >
         <span className="text-lg leading-none">+</span>
         New Booking

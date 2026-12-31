@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type BoothRenter = {
@@ -14,6 +15,7 @@ export type BoothRenter = {
 };
 
 export async function getBoothRenter(staffId: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data } = await supabase
     .from("booth_renters")
@@ -32,6 +34,7 @@ export async function upsertBoothRenter(
     is_active: boolean;
   }
 ) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data: existing } = await supabase
     .from("booth_renters")
@@ -68,6 +71,7 @@ export async function upsertBoothRenter(
 }
 
 export async function getStaffDetail(staffId: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
 
   const [staffResult, apptResult, payrollResult, boothResult] = await Promise.all([

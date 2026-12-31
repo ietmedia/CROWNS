@@ -2,14 +2,24 @@
 
 import { useState, useTransition } from "react";
 import { updateAppointmentStatus, chargeNoShow } from "@/actions/admin";
+import {
+  STATUS_TRANSITIONS,
+  type AppointmentStatus,
+  isAppointmentStatus,
+} from "@/lib/appointments";
 import StatusBadge from "./StatusBadge";
 
-const TRANSITIONS: Record<string, { label: string; next: string }[]> = {
-  pending:   [{ label: "Confirm", next: "confirmed" }, { label: "Cancel", next: "cancelled" }],
-  confirmed: [{ label: "Complete", next: "completed" }, { label: "No-Show", next: "no_show" }, { label: "Cancel", next: "cancelled" }],
-  completed: [],
-  cancelled: [],
-  no_show:   [],
+/** Friendlier button verbs than the raw status labels. */
+const ACTION_VERB: Record<AppointmentStatus, string> = {
+  requested: "Reopen",
+  accepted: "Accept",
+  awaiting_confirmation: "Await Confirm",
+  confirmed: "Confirm",
+  checked_in: "Check In",
+  in_progress: "Start",
+  completed: "Complete",
+  no_show: "No-Show",
+  cancelled: "Cancel",
 };
 
 export default function StatusUpdater({
@@ -23,9 +33,11 @@ export default function StatusUpdater({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const actions = TRANSITIONS[current] ?? [];
+  const nexts: AppointmentStatus[] = isAppointmentStatus(current)
+    ? STATUS_TRANSITIONS[current]
+    : [];
 
-  function handleUpdate(next: string) {
+  function handleUpdate(next: AppointmentStatus) {
     setError(null);
     startTransition(async () => {
       const result =
@@ -44,7 +56,7 @@ export default function StatusUpdater({
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <StatusBadge status={current} />
-      {actions.map(({ label, next }) => (
+      {nexts.map((next) => (
         <button
           key={next}
           disabled={isPending}
@@ -57,7 +69,7 @@ export default function StatusUpdater({
               : "border-gold/40 text-gold hover:bg-gold/10"
           }`}
         >
-          {isPending ? "…" : label}
+          {isPending ? "…" : ACTION_VERB[next]}
         </button>
       ))}
       {error && <span className="text-red-400 text-xs">{error}</span>}

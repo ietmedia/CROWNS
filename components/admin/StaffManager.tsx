@@ -4,13 +4,129 @@ import { useState, useTransition, useRef } from "react";
 import Link from "next/link";
 import {
   type StaffRow,
+  type WeeklyHours,
   createStaff,
   updateStaff,
   toggleStaffActive,
   uploadStaffAvatar,
+  setStaffHours,
 } from "@/actions/staff";
 
 const ROLES = ["stylist", "colorist", "nail_tech", "esthetician", "other"] as const;
+
+const DAYS = [
+  { key: "1", label: "Mon" },
+  { key: "2", label: "Tue" },
+  { key: "3", label: "Wed" },
+  { key: "4", label: "Thu" },
+  { key: "5", label: "Fri" },
+  { key: "6", label: "Sat" },
+  { key: "0", label: "Sun" },
+] as const;
+
+// ─── Weekly hours editor (one range per day) ──────────────────────────────────
+
+function HoursEditor({
+  member,
+  onSaved,
+}: {
+  member: StaffRow;
+  onSaved: (id: string, hours: WeeklyHours) => void;
+}) {
+  const configured = Object.keys(member.working_hours ?? {}).length > 0;
+  const [rows, setRows] = useState(() =>
+    DAYS.map((d) => {
+      const r = member.working_hours?.[d.key]?.[0];
+      return {
+        key: d.key,
+        label: d.label,
+        on: configured ? Boolean(r) : d.key !== "0", // sensible default: closed Sun
+        start: r?.[0] ?? "09:00",
+        end: r?.[1] ?? "18:00",
+      };
+    })
+  );
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function patch(i: number, k: "on" | "start" | "end", v: string | boolean) {
+    setRows((prev) => prev.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+    setSaved(false);
+  }
+
+  async function save() {
+    setError(null);
+    for (const r of rows) {
+      if (r.on && r.end <= r.start) {
+        setError(`${r.label}: end must be after start.`);
+        return;
+      }
+    }
+    const hours: WeeklyHours = {};
+    for (const r of rows) hours[r.key] = r.on ? [[r.start, r.end]] : [];
+    setSaving(true);
+    const res = await setStaffHours(member.id, hours);
+    setSaving(false);
+    if (res.error) return setError(res.error);
+    onSaved(member.id, hours);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  }
+
+  return (
+    <div className="mt-4 pt-4 border-t border-border-light">
+      <p className="text-text-muted text-xs uppercase tracking-widest mb-3">
+        Working hours
+      </p>
+      <div className="space-y-1.5">
+        {rows.map((r, i) => (
+          <div key={r.key} className="flex items-center gap-3 text-sm">
+            <label className="flex items-center gap-1.5 w-16">
+              <input
+                type="checkbox"
+                checked={r.on}
+                onChange={(e) => patch(i, "on", e.target.checked)}
+                className="accent-gold"
+              />
+              <span className="text-text-secondary">{r.label}</span>
+            </label>
+            {r.on ? (
+              <>
+                <input
+                  type="time"
+                  value={r.start}
+                  onChange={(e) => patch(i, "start", e.target.value)}
+                  className="bg-surface border border-border-light rounded px-2 py-1 text-text-primary text-xs"
+                />
+                <span className="text-text-muted text-xs">to</span>
+                <input
+                  type="time"
+                  value={r.end}
+                  onChange={(e) => patch(i, "end", e.target.value)}
+                  className="bg-surface border border-border-light rounded px-2 py-1 text-text-primary text-xs"
+                />
+              </>
+            ) : (
+              <span className="text-text-muted text-xs">Off</span>
+            )}
+          </div>
+        ))}
+      </div>
+      {error && <p className="text-error text-xs mt-2">{error}</p>}
+      <div className="flex items-center gap-3 mt-3">
+        <button
+          onClick={save}
+          disabled={saving}
+          className="bg-accent text-accent-foreground rounded-lg px-3 py-1.5 text-xs font-medium hover:bg-gold-light transition-colors disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save hours"}
+        </button>
+        {saved && <span className="text-success text-xs">Saved</span>}
+      </div>
+    </div>
+  );
+}
 
 const ROLE_LABELS: Record<string, string> = {
   stylist: "Stylist",
@@ -182,6 +298,7 @@ export default function StaffManager({
   const [editError, setEditError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<Record<string, string>>({});
+  const [hoursOpen, setHoursOpen] = useState<string | null>(null);
 
   function patchAdd(k: keyof FormState, v: string | number) {
     setAddForm((p) => ({ ...p, [k]: v }));
@@ -198,15 +315,19 @@ export default function StaffManager({
     setAddError(null);
     startTransition(async () => {
       const result = await createStaff(addForm);
-      if (result.error) { setAddError(result.error); return; }
+      if (result.error || !result.id) {
+        setAddError(result.error ?? "Failed to add staff.");
+        return;
+      }
       setStaff((prev) => [
         ...prev,
         {
           ...addForm,
-          id: crypto.randomUUID(),
+          id: result.id,
           bio: addForm.bio || null,
           avatar_url: null,
           is_active: true,
+          working_hours: {},
           created_at: new Date().toISOString(),
         },
       ]);
@@ -355,6 +476,14 @@ export default function StaffManager({
                   Edit
                 </button>
                 <button
+                  onClick={() =>
+                    setHoursOpen((cur) => (cur === member.id ? null : member.id))
+                  }
+                  className="text-text-secondary text-xs hover:text-text-primary transition-colors"
+                >
+                  Hours
+                </button>
+                <button
                   onClick={() => handleToggle(member.id, member.is_active)}
                   disabled={isPending}
                   className="text-text-secondary text-xs hover:text-text-primary transition-colors disabled:opacity-50"
@@ -365,6 +494,17 @@ export default function StaffManager({
                   <span className="text-error text-xs">{actionError[member.id]}</span>
                 )}
               </div>
+
+              {hoursOpen === member.id && (
+                <HoursEditor
+                  member={member}
+                  onSaved={(id, hours) =>
+                    setStaff((prev) =>
+                      prev.map((s) => (s.id === id ? { ...s, working_hours: hours } : s))
+                    )
+                  }
+                />
+              )}
             </>
           )}
         </div>

@@ -1,34 +1,64 @@
-import { getWeekAppointments } from "@/actions/admin";
-import WeekCalendar from "@/components/admin/WeekCalendar";
-
-function getThisMonday(): string {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
-}
+import {
+  getCalendarAppointments,
+  getActiveStaff,
+  getBlockedTime,
+} from "@/actions/admin";
+import { getBookingSettings } from "@/actions/booking-data";
+import CalendarView from "@/components/admin/calendar/CalendarView";
+import type { CalView } from "@/components/admin/calendar/shared";
+import { salonToday, mondayOf, addDays, salonInstant } from "@/lib/salon-time";
 
 export default async function AdminCalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ week?: string }>;
+  searchParams: Promise<{ view?: string; date?: string; staff?: string }>;
 }) {
-  const { week } = await searchParams;
-  const weekStart = week ?? getThisMonday();
+  const sp = await searchParams;
+  const view: CalView = ["month", "week", "day", "agenda"].includes(sp.view ?? "")
+    ? (sp.view as CalView)
+    : "week";
+  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "")
+    ? (sp.date as string)
+    : salonToday();
+  const staffFilter = sp.staff || null;
 
-  const { data: appointments } = await getWeekAppointments(weekStart);
+  // Salon-local date range for the current view.
+  let rangeStart: string;
+  let rangeEnd: string;
+  if (view === "month") {
+    const firstOfMonth = `${anchor.slice(0, 7)}-01`;
+    rangeStart = mondayOf(firstOfMonth);
+    rangeEnd = addDays(rangeStart, 42); // 6-week grid
+  } else if (view === "agenda") {
+    rangeStart = `${anchor.slice(0, 7)}-01`;
+    rangeEnd = `${addDays(rangeStart, 32).slice(0, 7)}-01`;
+  } else if (view === "week") {
+    rangeStart = mondayOf(anchor);
+    rangeEnd = addDays(rangeStart, 7);
+  } else {
+    rangeStart = anchor;
+    rangeEnd = addDays(anchor, 1);
+  }
+
+  const rangeStartISO = salonInstant(rangeStart, 0);
+  const rangeEndISO = salonInstant(rangeEnd, 0);
+
+  const [{ data: appointments }, blocks, staff, settings] = await Promise.all([
+    getCalendarAppointments(rangeStartISO, rangeEndISO, staffFilter ?? undefined),
+    getBlockedTime(rangeStartISO, rangeEndISO, staffFilter ?? undefined),
+    getActiveStaff(),
+    getBookingSettings(),
+  ]);
 
   return (
-    <div>
-      <h1 className="font-display text-4xl text-text-primary mb-1">Calendar</h1>
-      <p className="text-text-secondary text-sm mb-8">
-        Weekly appointment view
-      </p>
-      <WeekCalendar
-        weekStart={weekStart}
-        appointments={appointments as unknown as Parameters<typeof WeekCalendar>[0]["appointments"]}
+    <CalendarView
+        view={view}
+        anchor={anchor}
+        staffFilter={staffFilter}
+        appointments={appointments}
+        blocks={blocks}
+        staff={staff}
+        settings={settings}
       />
-    </div>
   );
 }

@@ -17,10 +17,11 @@ import { createClient } from "@supabase/supabase-js";
 const args = process.argv.slice(2);
 const csvPath = args.find((a) => !a.startsWith("--"));
 const dryRun = args.includes("--dry-run");
+const replace = args.includes("--replace");
 const source = (args.find((a) => a.startsWith("--source=")) || "--source=vagaro").split("=")[1];
 
 if (!csvPath) {
-  console.error("Usage: node scripts/import-vagaro-clients.mjs <file.csv> [--dry-run]");
+  console.error("Usage: node scripts/import-vagaro-clients.mjs <file.csv> [--dry-run] [--replace]");
   process.exit(1);
 }
 
@@ -71,8 +72,14 @@ const FIELD_PATTERNS = {
   birthday:     [/^birth\s*day$/i, /^birth\s*date$/i, /^birthday$/i, /^dob$/i],
   address:      [/^address$/i, /^street$/i, /^address\s*1$/i],
   last_visit:   [/^last\s*visit$/i, /^last\s*appointment$/i, /^last\s*seen$/i, /^last\s*booking$/i],
-  total_visits: [/^total\s*visits$/i, /^visits$/i, /^appointments$/i, /^#\s*visits$/i],
-  total_spent:  [/^total\s*(sales|spent|revenue)$/i, /^lifetime\s*(sales|spend|value)$/i, /^ltv$/i],
+  total_visits: [/^total\s*visits$/i, /^visits$/i, /^appointments$/i, /^#\s*visits$/i, /^app\.?\s*booked$/i],
+  total_spent:  [/^total\s*(sales|spent|revenue)$/i, /^lifetime\s*(sales|spend|value)$/i, /^ltv$/i, /^amount\s*paid$/i],
+};
+
+// Vagaro (and similar) exports use "---" / "-" as the empty-cell marker.
+const scrub = (v) => {
+  const s = (v || "").trim();
+  return /^(-+|n\/a)$/i.test(s) ? "" : s;
 };
 
 function mapHeaders(headers) {
@@ -113,8 +120,22 @@ const toCents = (v) => {
 };
 
 // ── run ──────────────────────────────────────────────────────────────────────
-const rows = parseCsv(fs.readFileSync(csvPath, "utf8"));
-if (rows.length < 2) { console.error("CSV has no data rows."); process.exit(1); }
+const allRows = parseCsv(fs.readFileSync(csvPath, "utf8"));
+if (allRows.length < 2) { console.error("CSV has no data rows."); process.exit(1); }
+
+// Some exports (Vagaro's "Customers" report) prepend a few banner rows before
+// the real header. Find the first row that looks like a header: it maps a
+// name column and an email column.
+let headerIdx = 0;
+for (let i = 0; i < Math.min(allRows.length, 15); i++) {
+  const m = mapHeaders(allRows[i]);
+  if ((m.first_name !== undefined || m.full_name !== undefined) && m.email !== undefined) {
+    headerIdx = i;
+    break;
+  }
+}
+if (headerIdx > 0) console.log(`Skipped ${headerIdx} banner row(s) before the header.`);
+const rows = allRows.slice(headerIdx);
 
 const headers = rows[0];
 const map = mapHeaders(headers);
@@ -123,7 +144,7 @@ for (const [f, i] of Object.entries(map)) console.log(`  ${f.padEnd(13)} <- "${h
 const unmapped = Object.keys(FIELD_PATTERNS).filter((f) => map[f] === undefined);
 if (unmapped.length) console.log("  (no column matched: " + unmapped.join(", ") + ")");
 
-const get = (row, field) => (map[field] !== undefined ? (row[map[field]] || "").trim() : "");
+const get = (row, field) => (map[field] !== undefined ? scrub(row[map[field]]) : "");
 
 const staged = [];
 let noContact = 0;
@@ -137,7 +158,7 @@ for (const row of rows.slice(1)) {
   if (!email && !phone_norm) { noContact++; continue; }
 
   const rawObj = {};
-  headers.forEach((h, i) => { if ((row[i] || "").trim() !== "") rawObj[h.trim()] = row[i].trim(); });
+  headers.forEach((h, i) => { const v = scrub(row[i]); if (v !== "") rawObj[h.trim()] = v; });
 
   staged.push({
     source,
@@ -166,6 +187,20 @@ if (dryRun) {
   console.log("\n--dry-run — first 3 staged records:");
   console.log(JSON.stringify(staged.slice(0, 3), null, 2));
   process.exit(0);
+}
+
+// --replace: clear the staging table for this source before re-importing from a
+// fresh export. Only unclaimed rows are removed — anything already linked to a
+// real sign-up (claimed_by set) is left untouched.
+if (replace) {
+  const { data: deleted, error } = await sb
+    .from("imported_clients")
+    .delete()
+    .eq("source", source)
+    .is("claimed_by", null)
+    .select("id");
+  if (error) { console.error("replace/delete error:", error.message); process.exit(1); }
+  console.log(`--replace — cleared ${deleted?.length ?? 0} unclaimed "${source}" rows.`);
 }
 
 // Split: rows with source_ref can upsert; rows without must be dedupe-checked.

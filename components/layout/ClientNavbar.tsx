@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { SignInButton, SignUpButton, Show, UserButton } from "@clerk/nextjs";
+import {
+  SignInButton,
+  SignUpButton,
+  Show,
+  UserButton,
+  useUser,
+} from "@clerk/nextjs";
 
 const NAV_LINKS = [
   { href: "/book", label: "Book" },
@@ -14,6 +20,8 @@ const NAV_LINKS = [
 
 export default function ClientNavbar() {
   const pathname = usePathname();
+  const { user } = useUser();
+  const isAdmin = user?.publicMetadata?.role === "admin";
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 h-16 glass border-b border-border">
@@ -72,6 +80,15 @@ export default function ClientNavbar() {
           </Show>
 
           <Show when="signed-in">
+            {isAdmin && (
+              <Link
+                href="/admin/dashboard"
+                className="hidden sm:flex items-center gap-1.5 border border-border-gold text-gold rounded-full px-3 py-1.5 text-xs font-medium tracking-wide hover:glass-gold transition-all duration-300"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-gold" />
+                Admin
+              </Link>
+            )}
             <UserButton
               appearance={{
                 elements: {

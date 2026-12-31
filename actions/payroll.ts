@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type PayrollRecord = {
@@ -34,6 +35,7 @@ export async function calculatePayroll(
   period_start: string,
   period_end: string
 ): Promise<{ data: StaffPayrollSummary[]; error: string | null }> {
+  await requireAdmin();
   const supabase = supabaseAdmin();
 
   const end = new Date(period_end);
@@ -110,6 +112,7 @@ export async function savePayrollRecords(
   period_start: string,
   period_end: string
 ) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const rows = summaries.map((s) => ({
     staff_id: s.staff_id,
@@ -130,6 +133,7 @@ export async function savePayrollRecords(
 }
 
 export async function markPayrollPaid(id: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { error } = await supabase
     .from("payroll_records")
@@ -141,6 +145,7 @@ export async function markPayrollPaid(id: string) {
 }
 
 export async function getPayrollHistory(staffId?: string) {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   let query = supabase
     .from("payroll_records")

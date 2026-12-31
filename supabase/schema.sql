@@ -16,8 +16,22 @@ create table if not exists staff (
   avatar_url       text,
   commission_rate  numeric not null default 0.4,
   is_active        boolean not null default true,
+  -- Weekly schedule, keyed by JS weekday "0".."6" (0 = Sunday).
+  -- Value: array of ["HH:MM","HH:MM"] ranges. {} = works salon hours every day.
+  working_hours    jsonb not null default '{}'::jsonb,
   created_at       timestamptz not null default now()
 );
+
+-- Blocked time / personal tasks on the calendar. staff_id null = whole salon.
+create table if not exists blocked_time (
+  id         uuid primary key default gen_random_uuid(),
+  staff_id   uuid references staff(id) on delete cascade,
+  start_time timestamptz not null,
+  end_time   timestamptz not null,
+  reason     text,
+  created_at timestamptz not null default now()
+);
+create index if not exists blocked_time_start_idx on blocked_time (start_time);
 
 create table if not exists services (
   id               uuid primary key default gen_random_uuid(),
@@ -29,8 +43,36 @@ create table if not exists services (
   deposit_cents    integer not null default 0,
   image_urls       text[] not null default '{}',
   image_keys       text[] not null default '{}',
-  is_active        boolean not null default true,
+  is_active        boolean not null default true,   -- hard archive gate
+  -- Phase 3 (Vagaro parity) — service customization:
+  online_booking_enabled  boolean not null default true,   -- show on the public site
+  requires_approval       boolean not null default false,  -- request stays 'requested' until Ashley confirms
+  buffer_before_minutes   integer not null default 0,
+  buffer_after_minutes    integer not null default 0,
+  processing_time_minutes integer not null default 0,       -- interior gap where the stylist is free
+  finishing_time_minutes  integer not null default 0,
+  requires_intake         boolean not null default false,
+  is_addon                boolean not null default false,   -- attach-only, hidden from the main list
   created_at       timestamptz not null default now()
+);
+
+-- Which add-on services may be attached to a given main service.
+-- Surrogate PK (not composite-of-FKs) so PostgREST does NOT treat these as
+-- M2M junctions — otherwise every `appointments … select(services(...))` embed
+-- becomes ambiguous.
+create table if not exists service_addons (
+  id               uuid primary key default gen_random_uuid(),
+  service_id       uuid not null references services(id) on delete cascade,
+  addon_service_id uuid not null references services(id) on delete cascade,
+  unique (service_id, addon_service_id)
+);
+
+-- Add-ons actually chosen on a booking.
+create table if not exists appointment_addons (
+  id             uuid primary key default gen_random_uuid(),
+  appointment_id uuid not null references appointments(id) on delete cascade,
+  service_id     uuid not null references services(id) on delete restrict,
+  unique (appointment_id, service_id)
 );
 
 create table if not exists clients (
@@ -66,12 +108,19 @@ create table if not exists appointments (
   service_id          uuid not null references services(id) on delete restrict,
   start_time          timestamptz not null,
   end_time            timestamptz not null,
-  status              text not null default 'pending',
+  -- Full workflow vocabulary (free text, see lib/appointments.ts):
+  -- requested | accepted | awaiting_confirmation | confirmed | checked_in
+  -- | in_progress | completed | no_show | cancelled
+  status              text not null default 'requested',
   intake_notes        text,
   admin_notes         text,
   payment_status      text not null default 'none',
   stripe_session_id   text,
   cancellation_reason text,
+  -- Where the booking originated: online | admin | walk_in | phone
+  -- | instagram | google | facebook | yelp | marketplace
+  booking_source      text not null default 'online',
+  recurrence_id       uuid,                              -- stub for recurring appointments
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now()
 );
@@ -312,6 +361,7 @@ declare t text;
 begin
   foreach t in array array[
     'staff','services','clients','staff_services','appointments','reviews','settings',
+    'service_addons','appointment_addons','blocked_time',
     'products','booth_renters','payroll_records','campaigns','campaign_sends',
     'memberships','client_memberships','intake_forms','gift_cards','shop_products',
     'google_calendar_sync','imported_clients'

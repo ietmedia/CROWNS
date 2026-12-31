@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
-import { getCurrentUser } from "@/lib/current-user";
+import { getCurrentUser, requireAdmin } from "@/lib/current-user";
 
 export type IntakeForm = {
   id: string;
@@ -111,6 +111,7 @@ export async function submitIntakeForm(input: {
 }
 
 export async function getAdminIntakeForms() {
+  await requireAdmin();
   const supabase = supabaseAdmin();
   const { data } = await supabase
     .from("intake_forms")

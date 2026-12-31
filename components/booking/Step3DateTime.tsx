@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { getBookingSettings, getBookedStarts } from "@/actions/booking-data";
-import { generateSlots, formatTime } from "@/lib/utils";
+import { getOpenSlots } from "@/actions/booking-data";
+import { formatTime } from "@/lib/utils";
 import type { Service } from "@/types";
 
 interface Props {
@@ -11,12 +11,6 @@ interface Props {
   staffIdChoice: string;
   onSelect: (startTime: string, endTime: string) => void;
   onBack: () => void;
-}
-
-interface Settings {
-  open_time: string;
-  close_time: string;
-  slot_interval_minutes: number;
 }
 
 export default function Step3DateTime({
@@ -31,42 +25,23 @@ export default function Step3DateTime({
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [slots, setSlots] = useState<{ start: string; end: string }[]>([]);
-  const [bookedStarts, setBookedStarts] = useState<Set<number>>(new Set());
-  const [settings, setSettings] = useState<Settings | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
-  // Fetch salon settings once
+  // The server returns only genuinely-open slots (salon hours, stylist
+  // qualification, true overlap, past-time filtering all handled there).
   useEffect(() => {
-    getBookingSettings().then((data) => setSettings(data));
-  }, []);
-
-  // Fetch slots when date selected
-  useEffect(() => {
-    if (!selectedDate || !settings) return;
-    setLoadingSlots(true);
+    if (!selectedDate) return;
     let cancelled = false;
-
-    getBookedStarts(selectedDate, staffIdChoice).then((starts) => {
+    setLoadingSlots(true);
+    getOpenSlots(selectedDate, staffIdChoice, service.id).then((open) => {
       if (cancelled) return;
-      setBookedStarts(new Set(starts));
-
-      const generated = generateSlots(
-        selectedDate,
-        settings.open_time,
-        settings.close_time,
-        settings.slot_interval_minutes,
-        service.duration_minutes
-      );
-      // Filter out past slots
-      const now = new Date();
-      setSlots(generated.filter((s) => new Date(s.start) > now));
+      setSlots(open);
       setLoadingSlots(false);
     });
-
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, settings, staffIdChoice, service.duration_minutes]);
+  }, [selectedDate, staffIdChoice, service.id]);
 
   const prevMonth = () =>
     setCurrentMonth(
@@ -203,25 +178,17 @@ export default function Step3DateTime({
                 })}
               </p>
               <div className="grid grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
-                {slots.map((slot) => {
-                  const isBooked = bookedStarts.has(new Date(slot.start).getTime());
-                  return (
-                    <motion.button
-                      key={slot.start}
-                      whileHover={!isBooked ? { scale: 1.03 } : undefined}
-                      whileTap={!isBooked ? { scale: 0.97 } : undefined}
-                      disabled={isBooked}
-                      onClick={() => !isBooked && onSelect(slot.start, slot.end)}
-                      className={`py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                        isBooked
-                          ? "bg-surface-card text-text-muted/40 cursor-not-allowed"
-                          : "border border-border-light text-text-secondary hover:border-border-gold hover:text-gold hover:glass-gold"
-                      }`}
-                    >
-                      {formatTime(slot.start)}
-                    </motion.button>
-                  );
-                })}
+                {slots.map((slot) => (
+                  <motion.button
+                    key={slot.start}
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => onSelect(slot.start, slot.end)}
+                    className="py-2.5 rounded-lg text-sm font-medium transition-all duration-200 border border-border-light text-text-secondary hover:border-border-gold hover:text-gold hover:glass-gold"
+                  >
+                    {formatTime(slot.start)}
+                  </motion.button>
+                ))}
               </div>
             </div>
           )}
