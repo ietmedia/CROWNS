@@ -19,6 +19,7 @@ const RANGES = [
   { value: "1y", label: "1 Year", days: 365 },
   { value: "all", label: "All Time", days: null },
 ] as const;
+const SALES_LABEL = { package: "Packages", membership: "Memberships", gift_card: "Gift cards", other: "Other" };
 type Range = (typeof RANGES)[number]["value"];
 
 // The oldest visit on record (history starts here).
@@ -34,7 +35,7 @@ async function getReportData(range: Range) {
   start.setDate(start.getDate() - days);
   const byMonth = days > 90;
 
-  const [apptResult, staffResult] = await Promise.all([
+  const [apptResult, staffResult, salesResult] = await Promise.all([
     supabase
       .from("appointments")
       .select(
@@ -48,7 +49,19 @@ async function getReportData(range: Range) {
       .select("id, name")
       .eq("is_active", true)
       .order("name"),
+    supabase
+      .from("payments")
+      .select("kind, amount_cents, refunded_cents")
+      .in("status", ["paid", "refunded"])
+      .neq("method", "free")
+      .gte("paid_at", start.toISOString()),
   ]);
+
+  // Kept apart from visit revenue: a package is often paid first and used at later visits.
+  const sales = { package: 0, membership: 0, gift_card: 0, other: 0 };
+  for (const p of (salesResult.data ?? []) as { kind: keyof typeof sales; amount_cents: number; refunded_cents: number }[]) {
+    sales[p.kind] += p.amount_cents - p.refunded_cents;
+  }
 
   type ApptRow = {
     id: string;
@@ -152,6 +165,7 @@ async function getReportData(range: Range) {
     daily,
     byMonth,
     staffList,
+    sales,
   };
 }
 
@@ -257,6 +271,21 @@ export default async function ReportsPage({
               {fmt(data.depositRevenue)}
             </p>
           </div>
+        </div>
+      )}
+
+      {Object.values(data.sales).some(Boolean) && (
+        <div className="glass rounded-xl p-4 mb-6">
+          <p className="text-text-muted text-xs uppercase tracking-widest mb-3">Taken at checkout</p>
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {(Object.keys(data.sales) as (keyof typeof data.sales)[]).map((kind) => (
+              <div key={kind}>
+                <dt className="text-text-muted text-xs">{SALES_LABEL[kind]}</dt>
+                <dd className="text-text-primary text-xl">{fmt(data.sales[kind])}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-text-muted text-xs mt-3">Not added to Total Revenue, which counts visits.</p>
         </div>
       )}
 

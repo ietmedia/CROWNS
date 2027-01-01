@@ -2,6 +2,8 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 import { notifyBooking } from "@/lib/email";
+import { DEFAULT_STATUS } from "@/lib/appointments";
+import { completePayment, recordRefund, recordRenewal, syncSubscription } from "@/lib/payments";
 
 export async function POST(request: NextRequest) {
   const body = await request.text();
@@ -27,44 +29,74 @@ export async function POST(request: NextRequest) {
   const supabase = supabaseAdmin();
 
   try {
-    if (event.type === "checkout.session.completed") {
-      const session = event.data.object;
-      const meta = session.metadata ?? {};
+    switch (event.type) {
+      // Cards settle at once; the second event covers slower ways to pay.
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
+        const session = event.data.object;
+        const meta = session.metadata ?? {};
+        if (session.payment_status === "unpaid") break;
+        if (meta.payment_id) {
+          await completePayment(meta.payment_id, session);
+          break;
+        }
+        if (!meta.appointment_id) break; // not from this site
 
-      const { data: updated, error } = await supabase
-        .from("appointments")
-        .update({
-          status: "confirmed",
-          payment_status: "deposit_paid",
-          stripe_session_id: session.id,
-        })
-        .eq("id", meta.appointment_id)
-        .eq("payment_status", "none") // idempotency guard — skip if already processed
-        .select("id");
+        const { data: updated, error } = await supabase
+          .from("appointments")
+          .update({
+            status: "confirmed",
+            payment_status: "deposit_paid",
+            stripe_session_id: session.id,
+          })
+          .eq("id", meta.appointment_id)
+          .eq("payment_status", "none") // idempotency guard — skip if already processed
+          .select("id");
 
-      if (error) {
-        console.error("[stripe/webhook] Failed to update appointment:", error);
-        return NextResponse.json({ error: "DB update failed" }, { status: 500 });
+        if (error) {
+          console.error("[stripe/webhook] Failed to update appointment:", error);
+          return NextResponse.json({ error: "DB update failed" }, { status: 500 });
+        }
+
+        // 0 rows updated = webhook already processed (Stripe retry) — ack without re-sending email
+        if (!updated?.length) {
+          return NextResponse.json({ received: true });
+        }
+
+        // Save stripe_customer_id to clients table if present
+        if (session.customer && meta.client_id) {
+          await supabase
+            .from("clients")
+            .update({ stripe_customer_id: session.customer as string })
+            .eq("id", meta.client_id);
+        }
+
+        after(() => notifyBooking(meta.appointment_id, "confirmed"));
+        break;
       }
-
-      // 0 rows updated = webhook already processed (Stripe retry) — ack without re-sending email
-      if (!updated?.length) {
-        return NextResponse.json({ received: true });
+      // A deposit that was never paid gives the time back.
+      case "checkout.session.expired": {
+        const appointmentId = event.data.object.metadata?.appointment_id;
+        if (!appointmentId) break;
+        const { error } = await supabase
+          .from("appointments")
+          .update({ status: "cancelled", cancellation_reason: "The deposit wasn't paid" })
+          .eq("id", appointmentId)
+          .eq("status", DEFAULT_STATUS)
+          .eq("payment_status", "none");
+        if (error) throw new Error(error.message);
+        break;
       }
-
-      // Save stripe_customer_id to clients table if present
-      if (session.customer && meta.client_id) {
-        await supabase
-          .from("clients")
-          .update({ stripe_customer_id: session.customer as string })
-          .eq("id", meta.client_id);
-      }
-
-      after(() => notifyBooking(meta.appointment_id, "confirmed"));
-    }
-
-    if (event.type === "invoice.payment_succeeded") {
-      // Membership and booth rent renewals — handled in Phase 8 / Phase 7
+      case "invoice.paid":
+        await recordRenewal(event.data.object);
+        break;
+      case "customer.subscription.updated":
+      case "customer.subscription.deleted":
+        await syncSubscription(event.data.object.id);
+        break;
+      case "charge.refunded":
+        await recordRefund(event.data.object);
+        break;
     }
   } catch (err) {
     console.error("[stripe/webhook] Handler error:", err);

@@ -6,7 +6,6 @@ import { notifyBooking } from "@/lib/email";
 import { requireAdmin } from "@/lib/current-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { averageRating, getAllReviews } from "@/lib/reviews";
-import { stripe } from "@/lib/stripe";
 import { addDays, salonInstant, salonToday } from "@/lib/salon-time";
 import { computeOpenSlots, isRangeAvailable, type Slot } from "@/lib/availability";
 import { countsAsRevenue, UPDATABLE_STATUSES, appointmentPrice } from "@/lib/appointments";
@@ -636,89 +635,17 @@ export async function updateClientAdminNotes(id: string, notes: string) {
   return { success: true };
 }
 
-// ─── Feature 14: No-Show Protection ──────────────────────────────────────────
-
-export async function chargeNoShow(appointmentId: string) {
+/** Marks a visit as a no-show. Never charges: a saved card is there for a membership, not for fees. */
+export async function markNoShow(appointmentId: string) {
   await requireAdmin();
-  const supabase = supabaseAdmin();
-
-  // 1. Fetch appointment + client + settings
-  const [apptResult, settingsResult] = await Promise.all([
-    supabase
-      .from("appointments")
-      .select("id, status, client_id, clients(id, full_name, stripe_customer_id)")
-      .eq("id", appointmentId)
-      .single(),
-    supabase
-      .from("settings")
-      .select("no_show_fee_cents")
-      .limit(1)
-      .single(),
-  ]);
-
-  if (apptResult.error || !apptResult.data) {
-    return { error: "Appointment not found." };
-  }
-
-  const appt = apptResult.data as unknown as {
-    id: string;
-    status: string;
-    client_id: string;
-    clients: { id: string; full_name: string; stripe_customer_id: string | null } | null;
-  };
-
-  if (appt.status === "no_show") {
-    return { error: "Already marked as no-show." };
-  }
-
-  // 2. Mark as no_show immediately
-  await supabase
+  const { data, error } = await supabaseAdmin()
     .from("appointments")
     .update({ status: "no_show", updated_at: new Date().toISOString() })
-    .eq("id", appointmentId);
-
-  const noShowFeeCents =
-    (settingsResult.data as { no_show_fee_cents: number } | null)?.no_show_fee_cents ?? 0;
-  const stripeCustomerId = appt.clients?.stripe_customer_id;
-
-  // 3. Attempt Stripe charge if configured
-  let charged = false;
-  let chargeError: string | null = null;
-
-  if (
-    noShowFeeCents > 0 &&
-    stripeCustomerId &&
-    process.env.STRIPE_SECRET_KEY
-  ) {
-    try {
-      const paymentMethods = await stripe.paymentMethods.list({
-        customer: stripeCustomerId,
-        type: "card",
-      });
-
-      const pm = paymentMethods.data[0];
-      if (pm) {
-        await stripe.paymentIntents.create({
-          amount: noShowFeeCents,
-          currency: "usd",
-          customer: stripeCustomerId,
-          payment_method: pm.id,
-          off_session: true,
-          confirm: true,
-          description: `No-show fee — appointment ${appointmentId}`,
-        });
-        charged = true;
-      } else {
-        chargeError = "No saved payment method on file.";
-      }
-    } catch (err) {
-      console.error("[chargeNoShow] Stripe charge failed:", err);
-      chargeError = err instanceof Error ? err.message : "Card charge failed.";
-    }
-  }
-
+    .eq("id", appointmentId)
+    .select("id");
+  if (error || !data?.length) return { error: "Failed to update status." };
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/bookings");
   revalidatePath("/admin/calendar");
-  return { success: true, charged, chargeError };
+  return { success: true };
 }

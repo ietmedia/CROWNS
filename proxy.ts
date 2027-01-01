@@ -9,6 +9,7 @@ const isPublic = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/my-membership",
+  "/pay/(.*)", // payment links Ashley sends; the id in the link is the key
   "/admin/login(.*)",
   "/api/stripe/webhook",
   "/__clerk(.*)",

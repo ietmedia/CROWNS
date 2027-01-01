@@ -21,6 +21,7 @@ const MENUS: Menu[] = [
       { href: "/admin/bookings", label: "All Appointments" },
     ],
   },
+  { label: "Checkout", href: "/admin/checkout" },
   {
     label: "Customers",
     href: "/admin/clients",

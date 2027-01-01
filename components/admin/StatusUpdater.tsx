@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { updateAppointmentStatus, chargeNoShow } from "@/actions/admin";
+import { updateAppointmentStatus, markNoShow } from "@/actions/admin";
 import {
   STATUS_TRANSITIONS,
   type AppointmentStatus,
@@ -42,7 +42,7 @@ export default function StatusUpdater({
     startTransition(async () => {
       const result =
         next === "no_show"
-          ? await chargeNoShow(appointmentId)
+          ? await markNoShow(appointmentId)
           : await updateAppointmentStatus(appointmentId, next);
 
       if (result.error) {

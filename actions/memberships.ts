@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, requireAdmin } from "@/lib/current-user";
+import { stopSubscription } from "@/lib/payments";
 
 export type Membership = {
   id: string;
@@ -20,7 +21,8 @@ export type Membership = {
 export type ClientMembership = {
   id: string;
   client_id: string;
-  membership_id: string;
+  membership_id: string | null;
+  plan_name: string | null;
   stripe_subscription_id: string | null;
   status: string;
   started_at: string;
@@ -109,12 +111,15 @@ export async function getAdminClientMemberships() {
   const supabase = supabaseAdmin();
   const { data, error } = await supabase
     .from("client_memberships")
-    .select("id, client_id, membership_id, stripe_subscription_id, status, started_at, next_billing_date, memberships(id, name, price_cents), clients(id, full_name, email)")
+    .select("id, client_id, membership_id, plan_name, price_cents, billing_interval, stripe_subscription_id, status, started_at, next_billing_date, memberships(id, name, price_cents), clients(id, full_name, email)")
     .order("started_at", { ascending: false })
     .limit(50);
   return { data: (data ?? []) as unknown as Array<{
     id: string;
     client_id: string;
+    plan_name: string | null;
+    price_cents: number | null;
+    billing_interval: string | null;
     stripe_subscription_id: string | null;
     status: string;
     started_at: string;
@@ -124,16 +129,28 @@ export async function getAdminClientMemberships() {
   }>, error: error?.message ?? null };
 }
 
-export async function cancelClientMembership(id: string) {
-  await requireAdmin();
+/** Ends a membership and, when a card is being charged for it, stops the charges first. */
+async function endMembership(id: string, clientId?: string) {
   const supabase = supabaseAdmin();
+  let find = supabase.from("client_memberships").select("id, stripe_subscription_id").eq("id", id);
+  if (clientId) find = find.eq("client_id", clientId);
+  const { data } = await find.maybeSingle();
+  if (!data) return { error: "That membership wasn't found." };
+  if (!(await stopSubscription(data.stripe_subscription_id))) {
+    return { error: `The card charges didn't stop, so nothing was cancelled. Please try again${clientId ? " or call 470-495-8894" : ""}.` };
+  }
   const { error } = await supabase
     .from("client_memberships")
-    .update({ status: "cancelled" })
+    .update({ status: "cancelled", next_billing_date: null })
     .eq("id", id);
-  if (error) return { error: error.message };
+  return error ? { error: error.message } : { success: true };
+}
+
+export async function cancelClientMembership(id: string) {
+  await requireAdmin();
+  const result = await endMembership(id);
   revalidatePath("/admin/memberships");
-  return { success: true };
+  return result;
 }
 
 // ─── Client ───────────────────────────────────────────────────────────────────
@@ -145,25 +162,20 @@ export async function getMyMembership() {
 
   const { data, error } = await supabase
     .from("client_memberships")
-    .select("id, membership_id, stripe_subscription_id, status, started_at, next_billing_date, memberships(id, name, slug, description, price_cents, billing_interval, features)")
+    .select("id, membership_id, plan_name, stripe_subscription_id, status, started_at, next_billing_date, memberships(id, name, slug, description, price_cents, billing_interval, features)")
     .eq("client_id", user.id)
-    .eq("status", "active")
-    .single();
+    .in("status", ["active", "past_due"])
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
-  return { data: data as unknown as ClientMembership | null, error: error?.code === "PGRST116" ? null : error?.message ?? null };
+  return { data: data as unknown as ClientMembership | null, error: error?.message ?? null };
 }
 
 export async function cancelMyMembership(id: string) {
-  const supabase = supabaseAdmin();
   const user = await getCurrentUser();
   if (!user) return { error: "Not authenticated." };
-
-  const { error } = await supabase
-    .from("client_memberships")
-    .update({ status: "cancelled" })
-    .eq("id", id)
-    .eq("client_id", user.id);
-  if (error) return { error: error.message };
+  const result = await endMembership(id, user.id);
   revalidatePath("/my-membership");
-  return { success: true };
+  return result;
 }

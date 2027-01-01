@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { type ShopProduct, createShopProduct, updateShopProduct } from "@/actions/shop";
 
 type Draft = { id: string | null; name: string; description: string; price: string };
@@ -112,6 +113,9 @@ export default function PackagesAdmin({ packages }: { packages: ShopProduct[] })
                 {p.description && <p className="text-text-muted text-xs mt-0.5">{p.description}</p>}
               </div>
               <p className="text-gold text-sm font-medium">{money(p.price_cents)}</p>
+              <Link href={`/admin/checkout?kind=package&item=${p.id}`} className="text-gold text-xs font-medium py-0.5">
+                Charge
+              </Link>
               <button
                 type="button"
                 onClick={() => {

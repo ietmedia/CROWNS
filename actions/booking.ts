@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { stripe } from "@/lib/stripe";
+import { SITE_URL } from "@/lib/site";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getCurrentUser, syncClient } from "@/lib/current-user";
 import { notifyBooking } from "@/lib/email";
@@ -209,8 +210,10 @@ export async function createCheckoutSession(input: BookingInput) {
         intake_notes: input.intakeNotes.slice(0, 500),
         appointment_id: apptData.id,
       },
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/my-appointments?booked=1`,
-      cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/book`,
+      success_url: `${SITE_URL}/my-appointments?booked=1`,
+      cancel_url: `${SITE_URL}/book`,
+      // Shortest Stripe allows, so an unpaid time opens up again soon.
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     });
   } catch (err) {
     console.error("[createCheckoutSession] Stripe error:", err);

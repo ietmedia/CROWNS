@@ -16,17 +16,6 @@ export type GiftCard = {
   created_at: string;
 };
 
-function generateCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  let code = "";
-  for (let i = 0; i < 12; i++) {
-    if (i > 0 && i % 4 === 0) code += "-";
-    code += chars[bytes[i] % chars.length];
-  }
-  return code;
-}
-
 // ─── Client ──────────────────────────────────────────────────────────────────
 
 export async function getMyGiftCards() {
@@ -64,33 +53,6 @@ export async function getAllGiftCards(filters: { search?: string } = {}) {
       clients: { id: string; full_name: string } | null;
     }>,
   };
-}
-
-export async function adminCreateGiftCard(input: {
-  amount_cents: number;
-  recipient_email: string;
-  message: string;
-}) {
-  await requireAdmin();
-  if (input.amount_cents < 100) return { error: "Amount must be at least $1." };
-  const supabase = supabaseAdmin();
-  const code = generateCode();
-  const expiresAt = new Date();
-  expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-
-  const { error } = await supabase.from("gift_cards").insert([
-    {
-      code,
-      amount_cents: input.amount_cents,
-      balance_cents: input.amount_cents,
-      recipient_email: input.recipient_email.trim() || null,
-      message: input.message.trim() || null,
-      expires_at: expiresAt.toISOString(),
-    },
-  ]);
-  if (error) return { error: error.message };
-  revalidatePath("/admin/gift-cards");
-  return { success: true, code };
 }
 
 export async function adjustGiftCardBalance(id: string, newBalance: number) {

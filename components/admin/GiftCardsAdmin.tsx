@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { type GiftCard, adminCreateGiftCard, adjustGiftCardBalance } from "@/actions/gift-cards";
+import Link from "next/link";
+import { type GiftCard, adjustGiftCardBalance } from "@/actions/gift-cards";
 
 type AdminCard = GiftCard & { clients: { id: string; full_name: string } | null };
 
@@ -19,32 +20,10 @@ export default function GiftCardsAdmin({
   initialCards: AdminCard[];
 }) {
   const [cards, setCards] = useState<AdminCard[]>(initialCards);
-  const [showCreate, setShowCreate] = useState(false);
-  const [newAmount, setNewAmount] = useState("");
-  const [newRecipient, setNewRecipient] = useState("");
-  const [newMessage, setNewMessage] = useState("");
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createdCode, setCreatedCode] = useState<string | null>(null);
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
   const [adjustValue, setAdjustValue] = useState("");
   const [isPending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
-
-  function handleCreate() {
-    setCreateError(null);
-    startTransition(async () => {
-      const result = await adminCreateGiftCard({
-        amount_cents: Math.round(parseFloat(newAmount || "0") * 100),
-        recipient_email: newRecipient,
-        message: newMessage,
-      });
-      if (result.error) { setCreateError(result.error); return; }
-      setCreatedCode(result.code ?? null);
-      setNewAmount("");
-      setNewRecipient("");
-      setNewMessage("");
-    });
-  }
 
   function handleAdjust(id: string) {
     startTransition(async () => {
@@ -69,67 +48,12 @@ export default function GiftCardsAdmin({
 
   return (
     <div className="space-y-6">
-      {/* Create */}
-      {!showCreate ? (
-        <button
-          onClick={() => setShowCreate(true)}
-          className="bg-accent text-accent-foreground rounded-full px-5 py-2.5 text-sm font-medium hover:bg-gold-light transition-colors"
-        >
-          + Issue Gift Card
-        </button>
-      ) : (
-        <div className="glass rounded-2xl p-6 space-y-4">
-          <h2 className="text-text-primary font-medium">Issue Gift Card</h2>
-          {createdCode ? (
-            <div className="text-center py-4">
-              <p className="text-text-muted text-xs uppercase tracking-widest mb-2">Created!</p>
-              <p className="font-mono text-gold text-2xl tracking-[0.15em]">{createdCode}</p>
-              <button
-                onClick={() => { setCreatedCode(null); setShowCreate(false); }}
-                className="mt-4 text-text-muted text-sm hover:text-text-secondary transition-colors"
-              >
-                Done
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-text-muted text-xs mb-1">Amount ($) *</label>
-                  <input type="number" min={1} step={5} value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    className="w-full bg-surface border border-border-light rounded-lg px-3 py-2 text-text-primary text-sm focus:outline-none focus:ring-1 focus:ring-gold" />
-                </div>
-                <div>
-                  <label className="block text-text-muted text-xs mb-1">Recipient Email</label>
-                  <input type="email" value={newRecipient}
-                    onChange={(e) => setNewRecipient(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full bg-surface border border-border-light rounded-lg px-3 py-2 text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-text-muted text-xs mb-1">Message</label>
-                  <input type="text" value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
-                    placeholder="Optional personal note"
-                    className="w-full bg-surface border border-border-light rounded-lg px-3 py-2 text-text-primary text-sm placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-gold" />
-                </div>
-              </div>
-              {createError && <p className="text-error text-xs">{createError}</p>}
-              <div className="flex gap-3">
-                <button onClick={handleCreate} disabled={isPending}
-                  className="bg-accent text-accent-foreground rounded-lg px-4 py-2 text-sm font-medium hover:bg-gold-light transition-colors disabled:opacity-50">
-                  {isPending ? "Creating…" : "Create"}
-                </button>
-                <button onClick={() => { setShowCreate(false); setCreateError(null); }}
-                  className="text-text-muted text-sm hover:text-text-secondary transition-colors">
-                  Cancel
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
+      <Link
+        href="/admin/checkout?kind=gift_card"
+        className="inline-block bg-accent text-accent-foreground rounded-full px-5 py-2.5 text-sm font-medium hover:bg-gold-light transition-colors"
+      >
+        + Sell or Give a Gift Card
+      </Link>
 
       {/* Table */}
       {cards.length > 0 && (

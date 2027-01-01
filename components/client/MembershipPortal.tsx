@@ -21,7 +21,7 @@ export default function MembershipPortal({
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const activeMembership = currentMembership?.memberships ?? null;
+  const plan = currentMembership?.memberships ?? null;
 
   function handleCancel() {
     if (!currentMembership) return;
@@ -33,19 +33,19 @@ export default function MembershipPortal({
     });
   }
 
-  if (currentMembership && activeMembership) {
+  if (currentMembership) {
     return (
       <div className="space-y-6">
         {/* Current membership card */}
         <div className="glass-gold rounded-2xl p-8">
           <p className="text-text-muted text-xs uppercase tracking-widest mb-2">Active Membership</p>
-          <h2 className="font-display text-3xl text-gradient-gold mb-1">{activeMembership.name}</h2>
-          {activeMembership.description && (
-            <p className="text-text-secondary text-sm mb-4">{activeMembership.description}</p>
+          <h2 className="font-display text-3xl text-gradient-gold mb-1">{currentMembership.plan_name ?? plan?.name ?? "Your membership"}</h2>
+          {plan?.description && (
+            <p className="text-text-secondary text-sm mb-4">{plan.description}</p>
           )}
-          {activeMembership.features.length > 0 && (
+          {plan && plan.features.length > 0 && (
             <ul className="space-y-2 mb-6">
-              {activeMembership.features.map((f, i) => (
+              {plan.features.map((f, i) => (
                 <li key={i} className="flex items-start gap-2 text-text-secondary text-sm">
                   <span className="text-gold mt-0.5">✓</span>
                   <span>{f}</span>
@@ -53,8 +53,13 @@ export default function MembershipPortal({
               ))}
             </ul>
           )}
+          {currentMembership.status === "past_due" && (
+            <p className="text-error text-sm mb-4">
+              Your last payment didn&rsquo;t go through. Please call or text 470-495-8894.
+            </p>
+          )}
           <div className="flex items-center gap-4 pt-4 border-t border-gold/20 text-xs text-text-muted">
-            <span>Member since {fmtDate(currentMembership.started_at)}</span>
+            <span>Member since {fmtDate(currentMembership.started_at.slice(0, 10))}</span>
             {currentMembership.next_billing_date && (
               <span>Next billing {fmtDate(currentMembership.next_billing_date)}</span>
             )}

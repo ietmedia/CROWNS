@@ -2,10 +2,11 @@ import "server-only";
 import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabase";
 import { appointmentPrice } from "@/lib/appointments";
+import { SITE_URL as SITE } from "@/lib/site";
+import { PAYMENT_COLUMNS, everyInterval, money, type Payment } from "@/lib/payment-types";
 
-const FROM = process.env.RESEND_FROM_EMAIL || "Crowns Enchanted <onboarding@resend.dev>";
+const FROM = process.env.RESEND_FROM_EMAIL || "Crowns Enchanted <bookings@crownsenchanted.com>";
 const ADMIN_EMAIL = "ashleyharris977@gmail.com";
-const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://crownsenchanted.com";
 const PHONE = "470-495-8894";
 const ADDRESS = "2900 Delk Road SE, Suite 17, Marietta, GA 30067";
 
@@ -17,23 +18,23 @@ function resend(): Resend | null {
   return _resend;
 }
 
-/** Sends an email via Resend. No-ops (logs) when RESEND_API_KEY is unset. */
+export const emailReady = () => Boolean(process.env.RESEND_API_KEY);
+
+/** Sends an email via Resend. True once Resend has taken it. No-ops (logs) when RESEND_API_KEY is unset. */
 async function sendEmail(opts: { to: string; subject: string; html: string; replyTo?: string }) {
   const client = resend();
   if (!client) {
     console.warn(`[email] RESEND_API_KEY not set, skipped "${opts.subject}"`);
-    return;
+    return false;
   }
   const { error } = await client.emails.send({ from: FROM, ...opts });
   if (error) console.error(`[email] "${opts.subject}" failed:`, error);
+  return !error;
 }
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-
-const money = (cents: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
 /** "Thursday, January 7, 2027 at 11:00 AM", always in the salon's time zone. */
 function formatWhen(iso: string) {
@@ -133,7 +134,7 @@ export async function notifyBooking(appointmentId: string, event: BookingEvent) 
         ? [["Deposit paid", money(a.services.deposit_cents)] as [string, string]]
         : []),
     ];
-    const jobs: Promise<void>[] = [];
+    const jobs: Promise<boolean>[] = [];
 
     if (email && event !== "cancelled_by_client") {
       const copy = {
@@ -211,5 +212,104 @@ export async function notifyBooking(appointmentId: string, event: BookingEvent) 
     await Promise.all(jobs);
   } catch (err) {
     console.error("[email] notifyBooking failed:", err);
+  }
+}
+
+/** The link a client uses to pay. */
+export function sendPaymentLink(p: Payment, link: string) {
+  return sendEmail({
+    to: p.customer_email,
+    replyTo: ADMIN_EMAIL,
+    subject: `Your payment to Crowns Enchanted: ${p.description}`,
+    html: layout({
+      title: `Hi ${p.customer_name.split(" ")[0] || "there"}, here's your payment link`,
+      intro: "Use the button below to pay by card on a secure page.",
+      rows: [
+        ["For", p.description],
+        ["Amount", p.kind === "membership" ? `${money(p.amount_cents)} ${everyInterval(p.billing_interval)}` : money(p.amount_cents)],
+      ],
+      buttons: [{ label: "Pay now", url: link }],
+      note: `Questions? Reply to this email or call ${PHONE}.`,
+    }),
+  });
+}
+
+/** Receipt for the client, the code for whoever gets a gift card, and a heads-up for Ashley on card payments. Never throws. */
+export async function notifyPayment(paymentId: string) {
+  try {
+    const { data } = await supabaseAdmin()
+      .from("payments")
+      .select(`${PAYMENT_COLUMNS}, gift_cards(code)`)
+      .eq("id", paymentId)
+      .maybeSingle();
+    const p = data as unknown as (Payment & { gift_cards: { code: string } | { code: string }[] | null }) | null;
+    if (!p) return;
+    const code = [p.gift_cards].flat()[0]?.code;
+    const firstName = p.customer_name.split(" ")[0] || "there";
+    const jobs: Promise<boolean>[] = [];
+
+    if (p.customer_email && p.method !== "free") {
+      jobs.push(
+        sendEmail({
+          to: p.customer_email,
+          replyTo: ADMIN_EMAIL,
+          subject: `Receipt: ${p.description}, ${money(p.amount_cents)}`,
+          html: layout({
+            title: `Thank you, ${firstName}`,
+            intro: "We got your payment. Here is your receipt.",
+            rows: [
+              ["For", p.description],
+              ["Amount", money(p.amount_cents)],
+              ...(code ? [["Code", code] as [string, string]] : []),
+              ...(p.recipient_email ? [["Sent to", p.recipient_email] as [string, string]] : []),
+            ],
+            note:
+              p.kind === "membership" && p.stripe_subscription_id
+                ? `Your card is charged ${everyInterval(p.billing_interval)} until you cancel. To cancel, open My Membership on our website or call ${PHONE}.`
+                : undefined,
+          }),
+        })
+      );
+    }
+    if (code && p.recipient_email) {
+      jobs.push(
+        sendEmail({
+          to: p.recipient_email,
+          replyTo: ADMIN_EMAIL,
+          subject: "You have a gift card from Crowns Enchanted",
+          html: layout({
+            title: "A gift for you",
+            intro: p.message || (p.method === "free" ? "Ashley sent you a gift card." : `${p.customer_name || "Someone"} sent you a gift card.`),
+            rows: [
+              ["Amount", money(p.amount_cents)],
+              ["Code", code],
+            ],
+            buttons: [{ label: "Book your visit", url: `${SITE}/book` }],
+            note: `Show this code at your visit. Good for five years. Questions? Call ${PHONE}.`,
+          }),
+        })
+      );
+    }
+    if (p.method === "card") {
+      jobs.push(
+        sendEmail({
+          to: ADMIN_EMAIL,
+          ...(p.customer_email ? { replyTo: p.customer_email } : {}),
+          subject: `Paid: ${p.customer_name || "A client"}, ${money(p.amount_cents)}`,
+          html: layout({
+            title: `${p.customer_name || "A client"} paid you`,
+            intro: "This card payment went through.",
+            rows: [
+              ["For", p.description],
+              ["Amount", money(p.amount_cents)],
+            ],
+            buttons: [{ label: "Open checkout", url: `${SITE}/admin/checkout` }],
+          }),
+        })
+      );
+    }
+    await Promise.all(jobs);
+  } catch (err) {
+    console.error("[email] notifyPayment failed:", err);
   }
 }
