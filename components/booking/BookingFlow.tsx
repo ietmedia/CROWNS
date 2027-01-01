@@ -23,9 +23,11 @@ const LABELS: Record<StepId, string> = {
 export default function BookingFlow({
   services,
   initialCategory,
+  savedPhone,
 }: {
   services: Service[];
   initialCategory?: string;
+  savedPhone: string;
 }) {
   const [step, setStep] = useState<StepId>("service");
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -168,6 +170,7 @@ export default function BookingFlow({
             staff={team.find((s) => s.id === staffIdChoice) ?? null}
             staffIdChoice={staffIdChoice}
             startTime={startTime}
+            savedPhone={savedPhone}
             onBack={() => go(-1)}
           />
         )}

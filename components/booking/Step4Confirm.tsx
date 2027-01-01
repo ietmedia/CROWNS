@@ -12,6 +12,7 @@ interface Props {
   staff: Staff | null;
   staffIdChoice: string;
   startTime: string;
+  savedPhone: string;
   onBack: () => void;
 }
 
@@ -21,9 +22,11 @@ export default function Step4Confirm({
   staff,
   staffIdChoice,
   startTime,
+  savedPhone,
   onBack,
 }: Props) {
   const [intakeNotes, setIntakeNotes] = useState("");
+  const [phone, setPhone] = useState(savedPhone);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -42,6 +45,7 @@ export default function Step4Confirm({
       staffId: staffIdChoice === "any" ? null : staffIdChoice,
       startTime,
       intakeNotes,
+      phone,
       addonServiceIds: addons.map((a) => a.id),
     };
 
@@ -119,6 +123,22 @@ export default function Step4Confirm({
             )}
           </div>
         </div>
+      </div>
+
+      <div className="mb-6">
+        <label htmlFor="booking-phone" className="text-text-secondary text-sm font-medium block mb-1.5">
+          Phone number
+        </label>
+        <input
+          id="booking-phone"
+          type="tel"
+          autoComplete="tel"
+          required
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="(770) 555-0100"
+          className="w-full bg-surface-card border border-border-light rounded-lg px-4 py-3 text-text-primary text-sm placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-gold focus:border-gold"
+        />
       </div>
 
       {/* Intake notes */}

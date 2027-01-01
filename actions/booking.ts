@@ -17,7 +17,16 @@ interface BookingInput {
   staffId: string | null;
   startTime: string;
   intakeNotes: string;
+  phone: string;
   addonServiceIds?: string[];
+}
+
+const PHONE_ERROR = "Please enter a phone number with area code.";
+
+/** The typed number, or null when it is too short or long to call. */
+function cleanPhone(phone: string): string | null {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15 ? phone.trim().slice(0, 30) : null;
 }
 
 /** Insert the chosen add-ons for an appointment. Best-effort; never blocks a booking. */
@@ -95,6 +104,8 @@ async function prepareBooking(input: BookingInput) {
 export async function createBooking(input: BookingInput) {
   const user = await getCurrentUser();
   if (!user) return { error: "You must be signed in to book." };
+  const phone = cleanPhone(input.phone);
+  if (!phone) return { error: PHONE_ERROR };
 
   const prepared = await prepareBooking(input);
   if ("error" in prepared) return { error: prepared.error };
@@ -102,6 +113,7 @@ export async function createBooking(input: BookingInput) {
 
   await syncClient(user);
   const supabase = supabaseAdmin();
+  await supabase.from("clients").update({ phone }).eq("id", user.id);
 
   const { data: apptData, error } = await supabase
     .from("appointments")
@@ -134,6 +146,8 @@ export async function createBooking(input: BookingInput) {
 export async function createCheckoutSession(input: BookingInput) {
   const user = await getCurrentUser();
   if (!user) return { error: "You must be signed in to book." };
+  const phone = cleanPhone(input.phone);
+  if (!phone) return { error: PHONE_ERROR };
 
   const prepared = await prepareBooking(input);
   if ("error" in prepared) return { error: prepared.error };
@@ -141,6 +155,7 @@ export async function createCheckoutSession(input: BookingInput) {
 
   await syncClient(user);
   const supabase = supabaseAdmin();
+  await supabase.from("clients").update({ phone }).eq("id", user.id);
 
   const { data: clientRow } = await supabase
     .from("clients")
