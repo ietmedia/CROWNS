@@ -112,7 +112,12 @@ export default function Footer({ sections }: { sections: SiteSections }) {
           <p className="text-text-muted text-xs">
             © {new Date().getFullYear()} Crowns Enchanted. All rights reserved.
           </p>
-          <p className="text-text-muted text-xs">Marietta, GA · By Appointment</p>
+          <p className="text-text-muted text-xs">
+            Marietta, GA · By Appointment ·{" "}
+            <Link href="/privacy" className="hover:text-text-primary transition-colors">
+              Privacy
+            </Link>
+          </p>
         </div>
       </div>
     </footer>

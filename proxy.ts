@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 // Stripe webhook (server-to-server, no user session) must stay reachable.
 const isPublic = createRouteMatcher([
   "/",
+  "/privacy",
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/my-membership",
